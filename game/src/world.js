@@ -1,9 +1,9 @@
 // The world of Emberwild: seeded terrain, resource nodes, the day-night clock,
 // and the one step function that advances everything a fixed tick at a time.
-import { GATHER, NIGHT_END, NIGHT_START, PLAYER, STEP, WORLD_HEIGHT, WORLD_SEED_DEFAULT, WORLD_WIDTH } from './config.js';
+import { CRAFT, GATHER, NIGHT_END, NIGHT_START, PLAYER, STEP, WORLD_HEIGHT, WORLD_SEED_DEFAULT, WORLD_WIDTH } from './config.js';
 import { makeSeededRandom, randomInt } from './random.js';
 import { spawnWolfPack, stepWolf } from './enemies.js';
-import { buildCampfireAt, buildWallAt, buildWorkbenchAt, isFireLit, lightTorchAt, refuelCampfire } from './build.js';
+import { buildCampfireAt, buildWallAt, buildWorkbenchAt, isFireLit, lightTorchAt, refuelCampfire, reinforceWall, wallBetween } from './build.js';
 import { cookMeal, eatMeal } from './cooking.js';
 
 export const EVENT_GAME_OVER = 1;
@@ -36,6 +36,7 @@ export function createWorld(seed = WORLD_SEED_DEFAULT) {
     shake: 0,
     nightAnnounced: false,
     wolvesSpawnedTonight: 0,
+    ashfangSpawnedTonight: false,
     gameOver: false,
     wonDay: 0,
   };
@@ -82,6 +83,7 @@ export function resetWorld(world) {
   world.shake = 0;
   world.nightAnnounced = false;
   world.wolvesSpawnedTonight = 0;
+  world.ashfangSpawnedTonight = false;
   world.gameOver = false;
   world.wonDay = 0;
   const taken = [{ x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 }];
@@ -215,6 +217,7 @@ function advanceClock(world, dt, dayLength) {
     world.day += 1;
     world.player.daysSurvived += 1;
     world.wolvesSpawnedTonight = 0;
+    world.ashfangSpawnedTonight = false;
     world.nightAnnounced = false;
     pushLog(world, `Day ${world.day} — you survived the night! (+100)`);
     return EVENT_DAY_PASSED;
@@ -273,6 +276,16 @@ export function stepWorld(world, dt, input, dayLength) {
     player.y = Math.max(24, Math.min(WORLD_HEIGHT - 24, player.y));
     if (input.mx !== 0) player.facing = input.mx > 0 ? 1 : -1;
   }
+  // Walls are solid for the player too: stop at the wall face, never step through.
+  for (const wall of world.walls) {
+    const blockDist = CRAFT.wallBlockRadius + PLAYER.radius;
+    const d = Math.hypot(player.x - wall.x, player.y - wall.y);
+    if (d < blockDist) {
+      const push = blockDist - d;
+      player.x += ((player.x - wall.x) / (d || 1)) * push;
+      player.y += ((player.y - wall.y) / (d || 1)) * push;
+    }
+  }
 
   // Build orders from the number keys.
   if (input.build === 'campfire') buildCampfireAt(world, player.x + player.facing * 46, player.y + 30, false);
@@ -284,14 +297,26 @@ export function stepWorld(world, dt, input, dayLength) {
   if (input.cook) cookMeal(world);
   if (input.eatMeal) eatMeal(world);
   if (input.refuel) refuelCampfire(world);
+  if (input.reinforce) reinforceWall(world);
   if (input.gather || input.attack) swingAxe(world, input);
 
-  // Wolves: spawn at nightfall and whenever the pack thins out.
+  // Wolves: spawn at nightfall and whenever the pack thins out. From Night 2
+  // on, one wolf of the night is an Ashfang instead of an ordinary wolf: the
+  // pack never grows, it gets worse.
   if (isNight(world)) {
     const want = 2 + Math.min(4, world.day);
     if (world.wolves.length < want && world.time - (world.lastSpawn || 0) > 4) {
       world.lastSpawn = world.time;
-      spawnWolfPack(world, 1 + Math.floor(Math.random() * 2));
+      // Never overshoot the night's cap: a pack of 1-2 that would push past
+      // `want` is trimmed, so the Ashfang replacement never grows the pack.
+      const count = Math.min(1 + Math.floor(Math.random() * 2), want - world.wolves.length);
+      if (world.day >= 2 && !world.ashfangSpawnedTonight) {
+        world.ashfangSpawnedTonight = true;
+        if (count > 1) spawnWolfPack(world, count - 1);
+        spawnWolfPack(world, 1, 'ashfang');
+      } else {
+        spawnWolfPack(world, count);
+      }
     }
   }
   for (let i = world.wolves.length - 1; i >= 0; i -= 1) {
@@ -371,12 +396,13 @@ export function swingAxe(world, input) {
   const aimX = input.aimX !== undefined ? input.aimX : player.x + player.facing * 60;
   const aimY = input.aimY !== undefined ? input.aimY : player.y;
 
-  // Wolves first: a swing that can reach a wolf always hits the wolf.
+  // Wolves first: a swing that can reach a wolf always hits the wolf — unless
+  // a standing wall stands between the player and the wolf.
   let bestWolf = null;
   let bestWolfDist = PLAYER.attackRange + 30;
   for (const wolf of world.wolves) {
     const d = distance(player.x, player.y, wolf.x, wolf.y);
-    if (d < bestWolfDist) { bestWolfDist = d; bestWolf = wolf; }
+    if (d < bestWolfDist && !wallBetween(world, player.x, player.y, wolf.x, wolf.y)) { bestWolfDist = d; bestWolf = wolf; }
   }
   if (bestWolf) {
     bestWolf.health -= PLAYER.attackDamage;
@@ -389,7 +415,8 @@ export function swingAxe(world, input) {
   }
 
   // Otherwise harvest the nearest living node the player can actually reach:
-  // the node must be within the player's gather range, not just near the mouse.
+  // the node must be within the player's gather range, not just near the mouse,
+  // and no standing wall may stand between the player and the node.
   const nodes = [...world.trees, ...world.rocks, ...world.bushes];
   let best = null;
   let bestDist = Infinity;
@@ -397,6 +424,7 @@ export function swingAxe(world, input) {
     if (node.hitsLeft <= 0) continue;
     const reach = distance(player.x, player.y, node.x, node.y);
     if (reach > PLAYER.gatherRange) continue;
+    if (wallBetween(world, player.x, player.y, node.x, node.y)) continue;
     const d = distance(aimX, aimY, node.x, node.y);
     if (d < bestDist) { bestDist = d; best = node; }
   }

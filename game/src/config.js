@@ -39,6 +39,30 @@ export const WOLF = {
   wallDamage: 12,
 };
 
+// Ashfang: the siege wolf. Bigger, slower, charcoal-dark with ember eyes. It
+// does not fear firelight and it goes for the walls first: one Ashfang replaces
+// one ordinary wolf each night from Night 2 on, never adding to the pack.
+export const ASHFANG = {
+  radius: 21,
+  speed: 88,
+  nightSpeed: 110,
+  maxHealth: 90,
+  damage: 12,
+  attackRange: 38,
+  attackCooldown: 1.2,
+  sightRange: 560,
+  howlSeconds: 3,
+  wallDamage: 18,
+  wallTargetRange: 340,
+};
+
+// One reinforced wall: stone-bound timber, 120 HP, one upgrade per wall.
+export const REINFORCE = {
+  stoneCost: 3,
+  health: 120,
+  range: 78,
+};
+
 export const GATHER = {
   treeWood: 3,
   rockStone: 3,

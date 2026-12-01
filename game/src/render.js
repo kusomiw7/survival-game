@@ -1,6 +1,6 @@
 // All drawing for Emberwild: the world, its creatures and structures, the
 // day-night light, the HUD, and the title and game-over screens.
-import { BUILD_COST, CRAFT, PLAYER, VIEW_HEIGHT, VIEW_WIDTH, WORLD_HEIGHT, WORLD_WIDTH } from './config.js';
+import { BUILD_COST, CRAFT, PLAYER, REINFORCE, VIEW_HEIGHT, VIEW_WIDTH, WORLD_HEIGHT, WORLD_WIDTH } from './config.js';
 import { isFireLit, isTorchLit } from './build.js';
 import { darknessLevel, isNight } from './world.js';
 import { inventorySlots, playerScore, playerStatus } from './player.js';
@@ -205,12 +205,22 @@ function drawWall(ctx, wall, camera) {
   ctx.fillRect(x - 24, y - 22, 48, 34);
   ctx.fillStyle = '#a9743c';
   for (let i = 0; i < 4; i += 1) ctx.fillRect(x - 24 + i * 12, y - 22, 3, 34);
-  ctx.fillStyle = '#5d3d22';
-  ctx.fillRect(x - 24, y - 22, 48, 5);
+  if (wall.reinforced) {
+    // Stone-bound timber: a grey cap and iron straps, so a reinforced wall
+    // reads at a glance even in the dark.
+    ctx.fillStyle = '#8d9299';
+    ctx.fillRect(x - 24, y - 22, 48, 5);
+    ctx.fillStyle = '#6e7681';
+    ctx.fillRect(x - 16, y - 22, 4, 34);
+    ctx.fillRect(x + 12, y - 22, 4, 34);
+  } else {
+    ctx.fillStyle = '#5d3d22';
+    ctx.fillRect(x - 24, y - 22, 48, 5);
+  }
   const ratio = wall.health / wall.maxHealth;
   ctx.fillStyle = '#333';
   ctx.fillRect(x - 24, y - 30, 48, 5);
-  ctx.fillStyle = ratio > 0.5 ? '#7ddb6a' : '#ff9f43';
+  ctx.fillStyle = wall.reinforced ? '#7db8ff' : (ratio > 0.5 ? '#7ddb6a' : '#ff9f43');
   ctx.fillRect(x - 24, y - 30, 48 * ratio, 5);
   if (wall.flash > 0) {
     // Hit flash: the wall blinks white for a beat while a wolf chews it.
@@ -288,10 +298,13 @@ function drawWolf(ctx, wolf, camera, world) {
   const x = wolf.x - camera.x;
   const y = wolf.y - camera.y;
   const night = isNight(world);
+  const isAsh = wolf.variant === 'ashfang';
+  const scale = isAsh ? 1.4 : 1;
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(wolf.facing, 1);
-  ctx.fillStyle = wolf.flash > 0 ? '#ff8a8a' : '#7d7468';
+  ctx.scale(wolf.facing * scale, scale);
+  // An Ashfang is charcoal-dark with ember eyes; an ordinary wolf is grey.
+  ctx.fillStyle = wolf.flash > 0 ? '#ff8a8a' : (isAsh ? '#2e2823' : '#7d7468');
   ctx.beginPath();
   ctx.ellipse(0, 0, 22, 12, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -313,11 +326,29 @@ function drawWolf(ctx, wolf, camera, world) {
   ctx.lineTo(-28, 4);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = night ? '#ff3b30' : '#ffd166';
-  ctx.beginPath();
-  ctx.arc(26, -6, 2.6, 0, Math.PI * 2);
-  ctx.fill();
+  if (isAsh) {
+    // Ember glow behind the eye, so the big one reads in the dark.
+    ctx.fillStyle = 'rgba(255,122,26,0.35)';
+    ctx.beginPath();
+    ctx.arc(26, -6, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ff7a1a';
+    ctx.beginPath();
+    ctx.arc(26, -6, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = night ? '#ff3b30' : '#ffd166';
+    ctx.beginPath();
+    ctx.arc(26, -6, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
+  if (isAsh) {
+    ctx.fillStyle = '#ff7a1a';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ASHFANG', x, y - 46);
+  }
   if (wolf.state === 'stalk') {
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 12px sans-serif';
@@ -328,7 +359,7 @@ function drawWolf(ctx, wolf, camera, world) {
     const ratio = Math.max(0, wolf.health / wolf.maxHealth);
     ctx.fillStyle = '#222';
     ctx.fillRect(x - 20, y - 34, 40, 5);
-    ctx.fillStyle = '#ff6b6b';
+    ctx.fillStyle = isAsh ? '#ff7a1a' : '#ff6b6b';
     ctx.fillRect(x - 20, y - 34, 40 * ratio, 5);
   }
 }
@@ -529,20 +560,21 @@ export function drawHud(ctx, world, screen) {
     ctx.fillText(`× ${slot.count}`, x + 32, barY + 42);
   });
   // Build menu, bottom left.
-  drawPanel(ctx, 12, VIEW_HEIGHT - 184, 268, 172);
+  drawPanel(ctx, 12, VIEW_HEIGHT - 202, 268, 190);
   ctx.fillStyle = '#ffd166';
   ctx.font = 'bold 14px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('BUILD  (stand near, press key)', 24, VIEW_HEIGHT - 162);
+  ctx.fillText('BUILD  (stand near, press key)', 24, VIEW_HEIGHT - 180);
   ctx.fillStyle = '#fff';
   ctx.font = '13px sans-serif';
-  ctx.fillText(`[1] Campfire — ${BUILD_COST.campfire.wood} wood ${BUILD_COST.campfire.stone} stone`, 24, VIEW_HEIGHT - 142);
-  ctx.fillText(`[2] Wall — ${BUILD_COST.wall.wood} wood`, 24, VIEW_HEIGHT - 122);
-  ctx.fillText(`[3] Workbench — ${BUILD_COST.workbench.wood} wood ${BUILD_COST.workbench.stone} stone`, 24, VIEW_HEIGHT - 102);
-  ctx.fillText('[4] Craft torch (at bench)   [5] Plant torch', 24, VIEW_HEIGHT - 82);
-  ctx.fillText('[C] Cook meal (2 berries, at fire)   [G] Eat meal', 24, VIEW_HEIGHT - 62);
-  ctx.fillText(`[X] Stoke fire (${CRAFT.refuelWoodCost} wood, +${CRAFT.refuelSeconds}s)`, 24, VIEW_HEIGHT - 42);
-  ctx.fillText('[E] Gather / attack   [F] Eat berries', 24, VIEW_HEIGHT - 22);
+  ctx.fillText(`[1] Campfire — ${BUILD_COST.campfire.wood} wood ${BUILD_COST.campfire.stone} stone`, 24, VIEW_HEIGHT - 160);
+  ctx.fillText(`[2] Wall — ${BUILD_COST.wall.wood} wood`, 24, VIEW_HEIGHT - 140);
+  ctx.fillText(`[3] Workbench — ${BUILD_COST.workbench.wood} wood ${BUILD_COST.workbench.stone} stone`, 24, VIEW_HEIGHT - 120);
+  ctx.fillText('[4] Craft torch (at bench)   [5] Plant torch', 24, VIEW_HEIGHT - 100);
+  ctx.fillText('[C] Cook meal (2 berries, at fire)   [G] Eat meal', 24, VIEW_HEIGHT - 80);
+  ctx.fillText(`[X] Stoke fire (${CRAFT.refuelWoodCost} wood, +${CRAFT.refuelSeconds}s)`, 24, VIEW_HEIGHT - 60);
+  ctx.fillText(`[Z] Reinforce wall (${REINFORCE.stoneCost} stone → ${REINFORCE.health} HP)`, 24, VIEW_HEIGHT - 40);
+  ctx.fillText('[E] Gather / attack   [F] Eat berries', 24, VIEW_HEIGHT - 20);
   // Log, bottom right.
   ctx.textAlign = 'right';
   ctx.font = '13px sans-serif';
@@ -554,12 +586,15 @@ export function drawHud(ctx, world, screen) {
   ctx.globalAlpha = 1;
   // Night warning banner.
   if (night && world.wolves.length > 0) {
-    ctx.fillStyle = 'rgba(120, 10, 10, 0.75)';
+    const hasAshfang = world.wolves.some((w) => w.variant === 'ashfang');
+    ctx.fillStyle = hasAshfang ? 'rgba(140, 10, 10, 0.85)' : 'rgba(120, 10, 10, 0.75)';
     ctx.fillRect(VIEW_WIDTH / 2 - 190, 112, 380, 30);
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 16px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`⚠ ${world.wolves.length} WOLF${world.wolves.length > 1 ? 'VES' : ''} IN THE DARK ⚠`, VIEW_WIDTH / 2, 133);
+    ctx.fillText(hasAshfang
+      ? `⚠ ASHFANG SIEGE — ${world.wolves.length} WOLVES IN THE DARK ⚠`
+      : `⚠ ${world.wolves.length} WOLF${world.wolves.length > 1 ? 'VES' : ''} IN THE DARK ⚠`, VIEW_WIDTH / 2, 133);
   }
   ctx.restore();
 }
@@ -609,7 +644,7 @@ export function drawTitle(ctx, world) {
   ctx.fillStyle = '#fff';
   ctx.font = '16px sans-serif';
   ctx.fillText('WASD / arrows — move      Mouse / E — gather & fight', VIEW_WIDTH / 2, 360);
-  ctx.fillText('1 campfire · 2 wall · 3 workbench · 4 craft torch · 5 plant torch · C cook · G eat meal · F eat · X stoke fire', VIEW_WIDTH / 2, 388);
+  ctx.fillText('1 campfire · 2 wall · 3 workbench · 4 craft torch · 5 plant torch · C cook · G eat meal · F eat · X stoke fire · Z reinforce wall', VIEW_WIDTH / 2, 388);
   ctx.fillStyle = '#ffe66d';
   ctx.font = 'bold 22px sans-serif';
   ctx.fillText('Click or press Enter to begin', VIEW_WIDTH / 2, 452);

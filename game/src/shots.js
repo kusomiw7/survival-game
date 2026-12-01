@@ -3,10 +3,10 @@
 // by a small autopilot that walks to the nearest tree and chops it, so every
 // frame is what a short game really looks like and the same seed always gives
 // the same frame.
-import { DAY_LENGTH_SECONDS, PLAYER, STEP } from './config.js';
+import { CRAFT, DAY_LENGTH_SECONDS, PLAYER, STEP } from './config.js';
 import { resetWorld, stepWorld } from './world.js';
 import { spawnWolfPack } from './enemies.js';
-import { buildCampfireAt, buildWallAt, buildWorkbenchAt, lightTorchAt } from './build.js';
+import { buildCampfireAt, buildWallAt, buildWorkbenchAt, lightTorchAt, reinforceWallAt } from './build.js';
 import { cookMeal } from './cooking.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
@@ -81,6 +81,20 @@ function placeWolvesWest(world, count, distance) {
   }
 }
 
+function placeWolfAtWall(world, wall, variant) {
+  // Right at the wall face, hunting the wall itself: the siege reads the
+  // moment the frame is taken. Ashfang face = 24 + 21, wolf face = 24 + 15.
+  const face = CRAFT.wallBlockRadius + (variant === 'ashfang' ? 21 : 15);
+  const health = variant === 'ashfang' ? 90 : 55;
+  world.wolves.push({
+    x: wall.x - face, y: wall.y,
+    health, maxHealth: health,
+    state: 'hunt', stateTime: 99, attackCooldown: 0,
+    flash: 0, facing: 1, seed: 0, variant,
+  });
+  return world.wolves[world.wolves.length - 1];
+}
+
 function giveSupplies(world, wood, stone, berries) {
   world.player.wood += wood;
   world.player.stone += stone;
@@ -127,22 +141,35 @@ export function stageShot(name, world) {
     cookMeal(world);
     return { screen: SCREEN_PLAY };
   }
-  // Cover: a night siege — a walled camp, wolves chewing the wall line, a
-  // meal cooking on a fire whose fuel bar is draining. The player shelters
-  // by the fire, so the pack circles at the wall line and chews it.
+  // Cover: a Night 2 siege — an Ashfang chewing a reinforced wall, two
+  // ordinary wolves on the other walls, the player sheltering by a campfire
+  // close enough that the siege reads in the light. The Ashfang is charcoal
+  // with ember eyes and a name tag; the reinforced wall shows iron straps,
+  // a stone cap and a blue health bar draining under the chewing.
   // Gather in daylight first (no night spawns during the gather phase).
   world.clock = 0.3;
   runSteps(world, 8, gatherAutopilot);
   giveSupplies(world, 24, 12, 6);
-  buildCampfireAt(world, player.x + 130, player.y - 50, false);
+  buildCampfireAt(world, player.x - 60, player.y - 40, false);
   buildWallAt(world, player.x - 210, player.y - 60);
   buildWallAt(world, player.x - 210, player.y);
   buildWallAt(world, player.x - 210, player.y + 60);
   buildWorkbenchAt(world, player.x + 160, player.y + 70);
   lightTorchAt(world, player.x + 80, player.y + 100);
+  // The middle wall is the Ashfang's target: reinforce it, then put the
+  // Ashfang right at its face so four seconds of chewing leaves a visible wound.
+  reinforceWallAt(world, world.walls[1]);
+  world.day = 2;
   world.clock = 0.72;
-  placeWolvesWest(world, 3, 300);
-  runSteps(world, 4, null);
+  world.ashfangSpawnedTonight = true;
+  world.lastSpawn = world.time; // no extra spawns during the 4s run
+  placeWolfAtWall(world, world.walls[1], 'ashfang');
+  placeWolfAtWall(world, world.walls[0], 'wolf');
+  placeWolfAtWall(world, world.walls[2], 'wolf');
+  // 2.5s of chewing: the plain walls have taken 3 bites (36 damage, bars at
+  // 40%) and the reinforced wall 3 bites (54 damage, bar at 55%) — every wall
+  // is visibly wounded but still standing, all three wolves at their faces.
+  runSteps(world, 2.5, null);
   cookMeal(world);
   return { screen: SCREEN_PLAY };
 }

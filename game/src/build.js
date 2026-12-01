@@ -1,6 +1,23 @@
 // Building and crafting: campfires, walls, workbenches and torches. Every build
 // spends gathered resources, and every structure answers a night danger.
-import { BUILD_COST, COOK, CRAFT } from './config.js';
+import { BUILD_COST, COOK, CRAFT, REINFORCE } from './config.js';
+
+/** True when a standing wall's blocking circle crosses the segment (ax,ay)-(bx,by). */
+export function wallBetween(world, ax, ay, bx, by) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  for (const wall of world.walls) {
+    const r = CRAFT.wallBlockRadius;
+    let t = len2 === 0 ? 0 : ((wall.x - ax) * dx + (wall.y - ay) * dy) / len2;
+    t = Math.max(0, Math.min(1, t));
+    const cx = ax + t * dx;
+    const cy = ay + t * dy;
+    const d2 = (wall.x - cx) * (wall.x - cx) + (wall.y - cy) * (wall.y - cy);
+    if (d2 < r * r) return true;
+  }
+  return false;
+}
 
 /** One rule for "is this fire still burning", shared by the world, the wolves, the player and the renderer. */
 export function isFireLit(fire) {
@@ -87,10 +104,40 @@ export function buildWallAt(world, x, y) {
   }
   if (tooCloseTo(world, x, y, 44)) { note(world, 'Too close to another structure.'); return false; }
   payFor(player, BUILD_COST.wall);
-  world.walls.push({ x, y, health: CRAFT.wallHealth, maxHealth: CRAFT.wallHealth, flash: 0 });
+  world.walls.push({ x, y, health: CRAFT.wallHealth, maxHealth: CRAFT.wallHealth, flash: 0, reinforced: false });
   player.builtCount += 1;
   note(world, 'Wooden wall raised.');
   return true;
+}
+
+/** Upgrade one standing wall to reinforced: 120 HP of stone-bound timber. */
+export function reinforceWallAt(world, wall) {
+  const player = world.player;
+  if (wall.reinforced) { note(world, 'That wall is already reinforced.'); return false; }
+  if (player.stone < REINFORCE.stoneCost) {
+    note(world, `Reinforcing needs ${REINFORCE.stoneCost} stone.`);
+    return false;
+  }
+  player.stone -= REINFORCE.stoneCost;
+  wall.reinforced = true;
+  wall.maxHealth = REINFORCE.health;
+  wall.health = REINFORCE.health;
+  player.builtCount += 1;
+  note(world, 'Wall reinforced — 120 HP of stone-bound timber.');
+  return true;
+}
+
+/** Reinforce the nearest wall to the player: stand by a wall, press Z. */
+export function reinforceWall(world) {
+  const player = world.player;
+  let best = null;
+  let bestDist = REINFORCE.range;
+  for (const wall of world.walls) {
+    const d = Math.hypot(wall.x - player.x, wall.y - player.y);
+    if (d < bestDist) { bestDist = d; best = wall; }
+  }
+  if (!best) { note(world, 'Stand by a wall to reinforce it (Z).'); return false; }
+  return reinforceWallAt(world, best);
 }
 
 /** Build a workbench: the heart of the camp, where torches are crafted. */

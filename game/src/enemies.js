@@ -1,14 +1,31 @@
 // Wolves: the night threat. They stalk the campfire light, circle the player,
 // lunge when close, and flee when their health is gone.
-import { CRAFT, PLAYER, WOLF } from './config.js';
-import { isFireLit, isTorchLit } from './build.js';
+import { ASHFANG, CRAFT, PLAYER, WOLF } from './config.js';
+import { isFireLit, isTorchLit, wallBetween } from './build.js';
 
 function wolfDistance(ax, ay, bx, by) {
   return Math.hypot(ax - bx, ay - by);
 }
 
+/** The numbers for this wolf: ordinary pack wolf, or the Ashfang siege wolf. */
+export function statsFor(wolf) {
+  return wolf.variant === 'ashfang' ? ASHFANG : WOLF;
+}
+
+/** The nearest standing wall to a wolf, within range, or null. */
+function nearestWallWithin(world, wolf, range) {
+  let best = null;
+  let bestDist = range;
+  for (const wall of world.walls) {
+    const d = wolfDistance(wolf.x, wolf.y, wall.x, wall.y);
+    if (d < bestDist) { bestDist = d; best = wall; }
+  }
+  return best;
+}
+
 /** Spawn `count` wolves at the world edge, at night, howling first. */
-export function spawnWolfPack(world, count) {
+export function spawnWolfPack(world, count, variant = 'wolf') {
+  const stats = variant === 'ashfang' ? ASHFANG : WOLF;
   for (let i = 0; i < count; i += 1) {
     const side = Math.floor(Math.random() * 4);
     let x = 0;
@@ -18,13 +35,15 @@ export function spawnWolfPack(world, count) {
     else if (side === 2) { x = 40; y = Math.random() * 1800; }
     else { x = 2560; y = Math.random() * 1800; }
     world.wolves.push({
-      x, y, health: WOLF.maxHealth, maxHealth: WOLF.maxHealth,
-      state: 'stalk', stateTime: WOLF.howlSeconds, attackCooldown: 0,
-      flash: 0, facing: 1, seed: Math.random() * Math.PI * 2,
+      x, y, health: stats.maxHealth, maxHealth: stats.maxHealth,
+      state: 'stalk', stateTime: stats.howlSeconds, attackCooldown: 0,
+      flash: 0, facing: 1, seed: Math.random() * Math.PI * 2, variant,
     });
   }
   if (world.log) {
-    world.log.unshift('Wolves howl in the dark...');
+    world.log.unshift(variant === 'ashfang'
+      ? 'Something huge moves in the dark — an Ashfang!'
+      : 'Wolves howl in the dark...');
     if (world.log.length > 4) world.log.length = 4;
   }
 }
@@ -38,7 +57,8 @@ export function stepWolf(world, wolf, dt) {
   wolf.stateTime -= dt;
 
   const night = world.clock >= 0.58 && world.clock < 0.96;
-  const speed = night ? WOLF.nightSpeed : WOLF.speed;
+  const stats = statsFor(wolf);
+  const speed = night ? stats.nightSpeed : stats.speed;
 
   if (!night && wolf.state !== 'flee') wolf.state = 'flee';
   if (wolf.state === 'flee') {
@@ -61,39 +81,48 @@ export function stepWolf(world, wolf, dt) {
     // +0.9, which points mostly AT the player: wolves spiralled in and bit
     // through the campfire's protection during the stalk itself.)
     const angle = Math.atan2(wolf.y - player.y, wolf.x - player.x) + 1.1;
-    const targetX = player.x + Math.cos(angle) * 220;
-    const targetY = player.y + Math.sin(angle) * 220;
+    const orbit = wolf.variant === 'ashfang' ? 240 : 220;
+    const targetX = player.x + Math.cos(angle) * orbit;
+    const targetY = player.y + Math.sin(angle) * orbit;
     moveWolf(world, wolf, targetX, targetY, speed * 0.55, dt);
     if (wolf.stateTime <= 0) { wolf.state = 'hunt'; wolf.stateTime = 6 + Math.random() * 4; }
   } else if (wolf.state === 'hunt') {
-    // A player sheltering by a burning fire or a lit torch is not worth the burn: circle instead.
-    let sheltering = false;
-    for (const fire of world.fires) {
-      if (isFireLit(fire) && wolfDistance(player.x, player.y, fire.x, fire.y) < 150) { sheltering = true; break; }
-    }
-    if (!sheltering) {
-      for (const torch of world.torches) {
-        if (isTorchLit(torch) && wolfDistance(player.x, player.y, torch.x, torch.y) < 130) { sheltering = true; break; }
+    // An Ashfang goes for the walls first: it attacks a nearby defence even
+    // while the player shelters by a lit fire. Only with no wall in reach
+    // does it fall back to circling or chasing the player.
+    const siegeWall = wolf.variant === 'ashfang' ? nearestWallWithin(world, wolf, ASHFANG.wallTargetRange) : null;
+    if (siegeWall) {
+      moveWolf(world, wolf, siegeWall.x, siegeWall.y, speed, dt);
+    } else {
+      // A player sheltering by a burning fire or a lit torch is not worth the burn: circle instead.
+      let sheltering = false;
+      for (const fire of world.fires) {
+        if (isFireLit(fire) && wolfDistance(player.x, player.y, fire.x, fire.y) < 150) { sheltering = true; break; }
+      }
+      if (!sheltering) {
+        for (const torch of world.torches) {
+          if (isTorchLit(torch) && wolfDistance(player.x, player.y, torch.x, torch.y) < 130) { sheltering = true; break; }
+        }
+      }
+      if (sheltering) {
+        const angle = Math.atan2(wolf.y - player.y, wolf.x - player.x);
+        moveWolf(world, wolf, player.x + Math.cos(angle) * 210, player.y + Math.sin(angle) * 210, speed * 0.7, dt);
+      } else {
+        moveWolf(world, wolf, player.x, player.y, speed, dt);
       }
     }
-    if (sheltering) {
-      const angle = Math.atan2(wolf.y - player.y, wolf.x - player.x);
-      moveWolf(world, wolf, player.x + Math.cos(angle) * 210, player.y + Math.sin(angle) * 210, speed * 0.7, dt);
-    } else {
-      moveWolf(world, wolf, player.x, player.y, speed, dt);
-    }
-    if (distToPlayer < WOLF.attackRange && wolf.attackCooldown <= 0) {
+    if (distToPlayer < stats.attackRange && wolf.attackCooldown <= 0 && !wallBetween(world, wolf.x, wolf.y, player.x, player.y)) {
       wolf.state = 'lunge';
       wolf.stateTime = 0.28;
     } else if (wolf.stateTime <= 0) {
       wolf.state = 'stalk';
-      wolf.stateTime = WOLF.howlSeconds;
+      wolf.stateTime = stats.howlSeconds;
     }
   } else if (wolf.state === 'lunge') {
     moveWolf(world, wolf, player.x, player.y, speed * 2.1, dt);
-    if (distToPlayer < WOLF.attackRange + 6 && wolf.attackCooldown <= 0) {
-      wolf.attackCooldown = WOLF.attackCooldown;
-      player.health = Math.max(0, player.health - WOLF.damage);
+    if (distToPlayer < stats.attackRange + 6 && wolf.attackCooldown <= 0 && !wallBetween(world, wolf.x, wolf.y, player.x, player.y)) {
+      wolf.attackCooldown = stats.attackCooldown;
+      player.health = Math.max(0, player.health - stats.damage);
       player.hurtFlash = 0.35;
       world.shake = 0.8;
       if (world.particles) {
@@ -105,7 +134,7 @@ export function stepWolf(world, wolf, dt) {
         }
       }
       if (world.log) {
-        world.log.unshift('A wolf bites you! (-9 HP)');
+        world.log.unshift(wolf.variant === 'ashfang' ? `An Ashfang mauls you! (-${stats.damage} HP)` : 'A wolf bites you! (-9 HP)');
         if (world.log.length > 4) world.log.length = 4;
       }
       wolf.state = 'stalk';
@@ -114,23 +143,27 @@ export function stepWolf(world, wolf, dt) {
     if (wolf.stateTime <= 0 && wolf.state !== 'stalk') { wolf.state = 'hunt'; wolf.stateTime = 5; }
   }
 
-  // A wolf that wanders too close to a burning campfire or a lit torch keeps its distance.
-  for (const fire of world.fires) {
-    if (!isFireLit(fire)) continue;
-    const d = wolfDistance(wolf.x, wolf.y, fire.x, fire.y);
-    if (d < 110) {
-      const push = (110 - d) / 110;
-      wolf.x += ((wolf.x - fire.x) / (d || 1)) * push * speed * dt * 2;
-      wolf.y += ((wolf.y - fire.y) / (d || 1)) * push * speed * dt * 2;
+  // A wolf that wanders too close to a burning campfire or a lit torch keeps
+  // its distance. An Ashfang does not: it fears no flame, which is exactly
+  // why it can chew a wall that stands right by the fire.
+  if (wolf.variant !== 'ashfang') {
+    for (const fire of world.fires) {
+      if (!isFireLit(fire)) continue;
+      const d = wolfDistance(wolf.x, wolf.y, fire.x, fire.y);
+      if (d < 110) {
+        const push = (110 - d) / 110;
+        wolf.x += ((wolf.x - fire.x) / (d || 1)) * push * speed * dt * 2;
+        wolf.y += ((wolf.y - fire.y) / (d || 1)) * push * speed * dt * 2;
+      }
     }
-  }
-  for (const torch of world.torches) {
-    if (!isTorchLit(torch)) continue;
-    const d = wolfDistance(wolf.x, wolf.y, torch.x, torch.y);
-    if (d < 80) {
-      const push = (80 - d) / 80;
-      wolf.x += ((wolf.x - torch.x) / (d || 1)) * push * speed * dt * 2;
-      wolf.y += ((wolf.y - torch.y) / (d || 1)) * push * speed * dt * 2;
+    for (const torch of world.torches) {
+      if (!isTorchLit(torch)) continue;
+      const d = wolfDistance(wolf.x, wolf.y, torch.x, torch.y);
+      if (d < 80) {
+        const push = (80 - d) / 80;
+        wolf.x += ((wolf.x - torch.x) / (d || 1)) * push * speed * dt * 2;
+        wolf.y += ((wolf.y - torch.y) / (d || 1)) * push * speed * dt * 2;
+      }
     }
   }
   clampOutOfWalls(world, wolf);
@@ -141,8 +174,9 @@ export function stepWolf(world, wolf, dt) {
 /** A wolf chewing a wall: damage on a cooldown, a hit flash, wood chips. */
 function chewWall(world, wolf, wall) {
   if (wolf.attackCooldown > 0) return;
-  wolf.attackCooldown = WOLF.attackCooldown;
-  wall.health = Math.max(0, wall.health - WOLF.wallDamage);
+  const stats = statsFor(wolf);
+  wolf.attackCooldown = stats.attackCooldown;
+  wall.health = Math.max(0, wall.health - stats.wallDamage);
   wall.flash = 0.25;
   if (world.particles) {
     for (let i = 0; i < 6; i += 1) {
@@ -157,8 +191,9 @@ function chewWall(world, wolf, wall) {
 
 /** Push a wolf out of any wall circle it overlaps, without chewing. */
 function clampOutOfWalls(world, wolf) {
+  const stats = statsFor(wolf);
   for (const wall of world.walls) {
-    const blockDist = CRAFT.wallBlockRadius + WOLF.radius;
+    const blockDist = CRAFT.wallBlockRadius + stats.radius;
     const d = Math.hypot(wolf.x - wall.x, wolf.y - wall.y);
     if (d < blockDist) {
       const push = blockDist - d;
@@ -170,6 +205,7 @@ function clampOutOfWalls(world, wolf) {
 
 /** Wall-aware movement: a wolf walks into a wall, stops at its face, and chews it. */
 function moveWolf(world, wolf, tx, ty, speed, dt) {
+  const stats = statsFor(wolf);
   const dx = tx - wolf.x;
   const dy = ty - wolf.y;
   const length = Math.hypot(dx, dy) || 1;
@@ -177,7 +213,7 @@ function moveWolf(world, wolf, tx, ty, speed, dt) {
   let nx = wolf.x + (dx / length) * step;
   let ny = wolf.y + (dy / length) * step;
   for (const wall of world.walls) {
-    const blockDist = CRAFT.wallBlockRadius + WOLF.radius;
+    const blockDist = CRAFT.wallBlockRadius + stats.radius;
     const d = Math.hypot(nx - wall.x, ny - wall.y);
     if (d < blockDist) {
       const push = blockDist - d;

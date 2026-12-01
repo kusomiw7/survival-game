@@ -55,7 +55,7 @@ function tick(time) {
     }
     accumulator += dt;
     while (accumulator >= STEP) {
-      stepWorld(world, STEP, { mx: 0, my: 0, gather: false, attack: false, build: null, eat: false, cook: false, eatMeal: false, refuel: false, aimX: world.player.x, aimY: world.player.y }, DAY_LENGTH_SECONDS);
+      stepWorld(world, STEP, { mx: 0, my: 0, gather: false, attack: false, build: null, eat: false, cook: false, eatMeal: false, refuel: false, reinforce: false, aimX: world.player.x, aimY: world.player.y }, DAY_LENGTH_SECONDS);
       accumulator -= STEP;
     }
   } else if (screen === SCREEN_PLAY) {
@@ -77,6 +77,7 @@ function tick(time) {
         frameInput.cook = false;
         frameInput.eatMeal = false;
         frameInput.refuel = false;
+        frameInput.reinforce = false;
         frameInput.craft = false;
         consumeOneShots(input);
         consumed = true;
