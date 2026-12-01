@@ -38,11 +38,15 @@ export function menuButtons(flow) {
   const settingsBtn = (y, id, label, enabled = true) => ({ x: cx - BTN_W / 2, y, w: BTN_W, h: BTN_H, id, label, enabled });
   switch (flow.screen) {
     case MENU_TITLE:
+      // v13: Quick Siege sits under New Game — the staged Day 3 dusk
+      // run (fixed camp, lit fire, unlit beacon, night in ~10s). It
+      // pushes Continue / How to Play / Settings one row down.
       return [
         btn(0, 'new', 'New Game'),
-        btn(1, 'continue', flow.hasSave ? 'Continue' : 'Continue — no save yet', flow.hasSave),
-        btn(2, 'howto', 'How to Play'),
-        btn(3, 'settings', 'Settings'),
+        btn(1, 'siege', 'Quick Siege'),
+        btn(2, 'continue', flow.hasSave ? 'Continue' : 'Continue — no save yet', flow.hasSave),
+        btn(3, 'howto', 'How to Play'),
+        btn(4, 'settings', 'Settings'),
       ];
     case MENU_HOWTO:
       // The Back button sits at the bottom (index 5) so the instruction

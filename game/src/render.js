@@ -1,6 +1,6 @@
 // All drawing for Emberwild: the world, its creatures and structures, the
 // day-night light, the HUD, and the title and game-over screens.
-import { ASHLORD, ASHSTORM, BEACON, BUILD_COST, BURROWER, COMBAT, CRAFT, DODGE, ELITE, FARM, FISHING, PLAYER, REINFORCE, REPAIR, SHELTER, SPITTER, TRAP, VIEW_HEIGHT, VIEW_WIDTH, WATCHTOWER, WORLD_HEIGHT, WORLD_WIDTH, ZONES } from './config.js';
+import { ASHLORD, ASHSTORM, BEACON, BUILD_COST, BURROWER, COMBAT, COOK, CRAFT, DODGE, ELITE, FARM, FISHING, PLAYER, REINFORCE, REPAIR, SHELTER, SPITTER, STORAGE, TRAP, VIEW_HEIGHT, VIEW_WIDTH, WATCHTOWER, WORLD_HEIGHT, WORLD_WIDTH, ZONES } from './config.js';
 import { isFireLit, isFireSheltered, isTorchLit } from './build.js';
 import { darknessLevel, deathCauseText, isNight, playerShelteredFromStorm, stormActive, stormWarningSeconds } from './world.js';
 import { dodgeStatusLine, inventorySlots, playerScore, playerStatus } from './player.js';
@@ -127,7 +127,11 @@ export function hudLayout(world) {
     clockText: { x: dialX - 20, y: 77 - 13, w: 40, h: 16 },
     scorePanel: { x: VIEW_WIDTH - 212, y: 12, w: 200, h: 52 },
     statusText: { x: VIEW_WIDTH / 2 - 300, y: 100 - 15, w: 600, h: 18 },
-    buildMenu: { x: 12, y: 300, w: 268, h: 412 },
+    // v13: the key list is folded by default — the panel shrinks to the
+    // folded height (136px, 160px with a contextual line). Tab expands
+    // it to the full v12 412px panel. The pitch inside is the 24px
+    // scale; the folded panel never overlaps the inventory bar below it.
+    buildMenu: { x: 12, y: 300, w: 268, h: world.showAllControls ? 412 : (contextualPrompt(world) ? 160 : 136) },
     inventory: null,
     log: null,
     bossBar: null,
@@ -189,7 +193,129 @@ export function pondLabelRect(world, camera) {
   const w = estimateTextWidth(text, 15);
   const cx = Math.min(Math.max(x, 180), 1100);
   const cy = Math.min(Math.max(y + pond.ry + 20, 84), VIEW_HEIGHT - 20);
-  return { x: Math.max(8, Math.min(cx - w / 2, VIEW_WIDTH - w - 8)), y: cy - 15, w, h: 18, cx, cy, text };
+  return nudgeLabelOutOfBannerBand({ x: Math.max(8, Math.min(cx - w / 2, VIEW_WIDTH - w - 8)), y: cy - 15, w, h: 18, cx, cy, text });
+}
+
+/** The HUD banner band (v13): the night and storm banners sit centered
+ * at the top of the screen (roughly x 360-920, y 96-192) and drawHud
+ * paints them after the world, so any world label whose rect lands in
+ * that band would be covered — the siege shot caught the CAMPFIRE label
+ * half-hidden behind the ASHFANG SIEGE banner. The nudge is
+ * unconditional (it does not depend on whether a banner is showing right
+ * now), so labels never pop when a banner appears or disappears. Pure,
+ * so the tests can pin it. */
+export const LABEL_BANNER_BAND = { x0: 360, x1: 920, y0: 96, y1: 192 };
+export function nudgeLabelOutOfBannerBand(rect) {
+  const b = LABEL_BANNER_BAND;
+  if (rect.x < b.x1 && rect.x + rect.w > b.x0 && rect.y < b.y1 && rect.y + rect.h > b.y0) {
+    const dy = (b.y1 + 4) - rect.y;
+    return { ...rect, y: rect.y + dy, cy: rect.cy + dy };
+  }
+  return rect;
+}
+
+// ---------------------------------------------------------------- v13 HUD
+//
+// The v13 fold: the 22-line key wall is folded by default and only the
+// three core keys show, plus one contextual line when the player stands
+// near something usable, plus the weakest line of all — [Tab]. The
+// helpers below are pure (world in, text/geometry out) so the logic
+// tests can pin every prompt and every rect without a canvas.
+
+/** The contextual prompt for the folded key panel: the one line that
+ * matters where the player stands. Priority is beacon > campfire >
+ * workbench > warehouse — the siege is the thing in front of the
+ * player. Ranges are the real action ranges: REPAIR.range (78) for the
+ * beacon (the V press itself has no range check, but H needs 78, so
+ * the combined line only shows when both keys work), COOK.cookRange
+ * (170) for stoke/cook, 130 for the bench (craftTorch / benchRange)
+ * and STORAGE.interactRange (130) for the warehouse. Returns null
+ * when nothing is in range. */
+export function contextualPrompt(world) {
+  const p = world.player;
+  const d = (x, y) => Math.hypot(p.x - x, p.y - y);
+  const beacon = world.beacon;
+  if (beacon && d(beacon.x, beacon.y) < REPAIR.range) {
+    if (beacon.lit) return '[V] Stoke beacon  [H] Repair';
+    if (isNight(world)) return '[V] Light beacon';
+  }
+  let fire = null;
+  let fireDist = Infinity;
+  for (const f of world.fires) {
+    const fd = d(f.x, f.y);
+    if (fd < fireDist) { fireDist = fd; fire = f; }
+  }
+  if (fire && fireDist < COOK.cookRange) {
+    return isFireLit(fire) ? '[X] Stoke  [C] Cook' : '[X] Relight fire';
+  }
+  const bench = (world.workbenches || []).find((b) => d(b.x, b.y) < 130);
+  if (bench) return '[4] Craft torch  [J] Fishing rod';
+  const wh = (world.warehouses || []).find((w) => d(w.x, w.y) < STORAGE.interactRange);
+  if (wh) return '[Y] Deposit  [P] Withdraw';
+  return null;
+}
+
+/** The hotkey badge on each inventory slot — the key that spends or uses
+ * that item, read from the real bindings in input.js (never guessed):
+ * wood is spent by [1] campfire, stone by [3] workbench, berries eaten
+ * with [F], fish cooked with [K], meals eaten with [G], torches planted
+ * with [5], ore forged with [7] axe, hides with [8] armor, herbs and
+ * bandages with [I], medicine with [M]. */
+export const SLOT_BADGES = {
+  wood: '1', stone: '3', berry: 'F', fish: 'K', meal: 'G',
+  torch: '5', ore: '7', hide: '8', herb: 'I', bandage: 'I', medicine: 'M',
+};
+
+/** The CAMPFIRE label's screen rect (v13: drawn last, after the night
+ * light — see drawFireLabels — so no drawable and no darkness can cover
+ * it; the B1 fix). The text is measured, never hard-cooked, so the
+ * 'CAMPFIRE OUT' variant gets its own width. */
+export function fireLabelRect(world, camera, fire) {
+  const x = fire.x - camera.x;
+  const y = fire.y - camera.y;
+  const text = isFireLit(fire) ? 'CAMPFIRE' : 'CAMPFIRE OUT';
+  const w = estimateTextWidth(text, 12);
+  return nudgeLabelOutOfBannerBand({ x: x - w / 2, y: y + 32 - 12, w, h: 16, cx: x, cy: y + 32, text });
+}
+
+/** The bleeding blood-drop cycle (v13): one drop every 0.5s, three drops
+ * alive at once, each living 1.5s. Returns the drops to draw (age in
+ * seconds, 0 = just born). Pure in world.time, so the renderer and the
+ * tests agree. Empty when the player is not bleeding. */
+export function bloodDropCycle(world) {
+  if (!world.player.bleeding) return [];
+  const drops = [];
+  for (let k = 0; k < 3; k += 1) {
+    const age = (((world.time - k * 0.5) % 1.5) + 1.5) % 1.5;
+    drops.push({ k, age, alpha: Math.max(0, 1 - age / 1.5) });
+  }
+  return drops;
+}
+
+/** The cold vignette's alpha (v13): 0 at warmth 30, up to 0.25 at
+ * warmth 0. Pure, so the tests can pin it. */
+export function frostVignetteAlpha(world) {
+  const warmth = world.player.warmth ?? 100;
+  if (warmth >= 30) return 0;
+  return ((30 - warmth) / 30) * 0.25;
+}
+
+/** The title-screen scrim panel (v13: the B2 fix). A dark plate behind
+ * the title, tagline, description, buttons and footer, measured from
+ * the actual strings (never hard-cooked coordinates), so no world label
+ * (FROST RIDGE, CAMPFIRE) can show through behind the menu. The width
+ * is the widest line plus 24px a side; the height runs y=120 (16px
+ * above the title's cap) to y=692 (16px below the footer's glyphs). */
+export function titleScrimRect() {
+  const texts = [
+    { text: 'EMBERWILD', px: 84 },
+    { text: 'Gather by day. Survive the night.', px: 26 },
+    { text: 'Chop wood · Mine stone · Pick berries · Build a campfire · Drive off the wolves', px: 17 },
+    { text: 'An original survival game — no network, no borrowed art, all drawn in code.', px: 14 },
+  ];
+  const half = Math.max(...texts.map(({ text, px }) => estimateTextWidth(text, px) / 2));
+  const w = Math.ceil(half * 2) + 48;
+  return { x: VIEW_WIDTH / 2 - w / 2, y: 120, w, h: 692 - 120 };
 }
 
 /** The run's numbers for the victory and defeat screens: days, score,
@@ -246,6 +372,11 @@ export function drawWorld(ctx, world, camera) {
   drawFishingProgress(ctx, world, camera);
   drawNightLight(ctx, world, camera);
   if (stormActive(world)) drawRain(ctx, world, camera);
+  // v13: the world labels (CAMPFIRE, POND) are drawn LAST — after the
+  // night light and the rain — so no drawable and no darkness can cover
+  // them (the B1/B3 fix). Each carries its own scrim pill.
+  drawFireLabels(ctx, world, camera);
+  drawPondLabel(ctx, world, camera);
   drawBeaconAttackArrow(ctx, world, camera);
   drawWatchtowerIndicators(ctx, world, camera);
   ctx.restore();
@@ -360,13 +491,16 @@ function drawGround(ctx, world, camera) {
     if (y < camera.y - 10 || y > camera.y + VIEW_HEIGHT + 10) continue;
     const sx = x - camera.x;
     const sy = y - camera.y;
+    // v13: the tufts sway with sin(time) — a pure function of world
+    // time and the tuft's x, so the sway is deterministic frame to frame.
+    const sway = Math.sin(world.time * 1.2 + x * 0.05) * 2;
     ctx.beginPath();
     ctx.moveTo(sx - 4, sy);
-    ctx.lineTo(sx - 5, sy - 8);
+    ctx.lineTo(sx - 5 + sway, sy - 8);
     ctx.moveTo(sx, sy);
-    ctx.lineTo(sx, sy - 10);
+    ctx.lineTo(sx + sway, sy - 10);
     ctx.moveTo(sx + 4, sy);
-    ctx.lineTo(sx + 5, sy - 8);
+    ctx.lineTo(sx + 5 + sway, sy - 8);
     ctx.stroke();
   }
 }
@@ -413,13 +547,41 @@ function drawPond(ctx, world, camera) {
     ctx.stroke();
     ctx.setLineDash([]);
   }
+  // v13: the label moved out — drawPondLabel draws it last (after the
+  // night light), so the dark and the drawables can no longer cover it
+  // (the B3 fix). The rect itself is unchanged (pondLabelRect).
+}
+
+/** The POND label, drawn last (v13, the B3 fix): a scrim pill behind the
+ * text, measured from the text, so it reads at night and no rock or tree
+ * shadow can cover its tail. */
+function drawPondLabel(ctx, world, camera) {
+  const label = pondLabelRect(world, camera);
+  ctx.fillStyle = 'rgba(8, 12, 8, 0.55)';
+  ctx.beginPath();
+  ctx.roundRect(label.x - 6, label.y - 2, label.w + 12, label.h + 4, 6);
+  ctx.fill();
   ctx.fillStyle = '#dcefff';
   ctx.font = 'bold 15px sans-serif';
   ctx.textAlign = 'center';
-  // v12: the label rect is clamped by pondLabelRect — it can never sit
-  // on the score box or run off the frame.
-  const label = pondLabelRect(world, camera);
   ctx.fillText(label.text, label.cx, label.cy);
+}
+
+/** The CAMPFIRE labels, drawn last (v13, the B1 fix): one scrim pill per
+ * fire, measured from the text, so a bush drawn after the fire can no
+ * longer eat the tail of the word. The fuel bar stays in drawCampfire. */
+function drawFireLabels(ctx, world, camera) {
+  for (const fire of world.fires) {
+    const label = fireLabelRect(world, camera, fire);
+    ctx.fillStyle = 'rgba(8, 12, 8, 0.55)';
+    ctx.beginPath();
+    ctx.roundRect(label.x - 6, label.y - 2, label.w + 12, label.h + 4, 6);
+    ctx.fill();
+    ctx.fillStyle = isFireLit(fire) ? '#fff' : '#999';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label.text, label.cx, label.cy);
+  }
 }
 
 /** The fishing cast progress: a bar over the player while a cast runs. */
@@ -440,6 +602,23 @@ function drawFishingProgress(ctx, world, camera) {
   ctx.fillText(`🎣 ${fishing.elapsed.toFixed(1)}s / ${FISHING.castSeconds}s`, x, y - 58);
 }
 
+/** v13: the gather hit flash, 0..1 — flash is set to 0.15 on a hit and
+ * decays in regrowNodes (the hash reads hitsLeft, never flash). The
+ * caller pops the node by 1 + 0.12*flash and whites it out at peak. */
+function nodeHitFlash(node) {
+  return Math.max(0, node.flash || 0) / 0.15;
+}
+
+/** v13: the hit flash overlay — a white bloom over the node while its
+ * flash is up, fading with it. */
+function drawHitFlash(ctx, x, y, rx, ry, flash) {
+  if (flash <= 0) return;
+  ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.85, flash)})`;
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function drawTree(ctx, tree, camera, time) {
   if (tree.hitsLeft <= 0) {
     // A felled tree leaves a stump until it regrows.
@@ -452,6 +631,14 @@ function drawTree(ctx, tree, camera, time) {
   const x = tree.x - camera.x;
   const y = tree.y - camera.y;
   const sway = Math.sin(time * 1.2 + tree.sway) * 3;
+  // v13: the gather hit flash — a scale pop around the trunk base plus
+  // a white bloom over the canopy at peak.
+  const flash = nodeHitFlash(tree);
+  const pop = 1 + 0.12 * flash;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(pop, pop);
+  ctx.translate(-x, -y);
   ctx.fillStyle = '#6b4a26';
   ctx.fillRect(x - 5, y - 6, 10, 22);
   ctx.fillStyle = '#2f6b2a';
@@ -463,6 +650,8 @@ function drawTree(ctx, tree, camera, time) {
   ctx.arc(x + sway - 10, y - 34, tree.size * 0.62, 0, Math.PI * 2);
   ctx.arc(x + sway + 10, y - 34, tree.size * 0.62, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
+  drawHitFlash(ctx, x + sway, y - 26, tree.size + 4, tree.size, flash);
   if (tree.hitsLeft < tree.maxHits) {
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 12px sans-serif';
@@ -475,6 +664,13 @@ function drawRock(ctx, rock, camera) {
   if (rock.hitsLeft <= 0) return;
   const x = rock.x - camera.x;
   const y = rock.y - camera.y;
+  // v13: the gather hit flash (see drawTree).
+  const flash = nodeHitFlash(rock);
+  const pop = 1 + 0.12 * flash;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(pop, pop);
+  ctx.translate(-x, -y);
   ctx.fillStyle = '#8d9aa5';
   ctx.beginPath();
   ctx.moveTo(x - rock.size, y + 8);
@@ -490,12 +686,21 @@ function drawRock(ctx, rock, camera) {
   ctx.lineTo(x + rock.size * 0.2, y - rock.size * 0.4);
   ctx.closePath();
   ctx.fill();
+  ctx.restore();
+  drawHitFlash(ctx, x, y - rock.size * 0.4, rock.size, rock.size * 0.7, flash);
 }
 
 function drawBush(ctx, bush, camera) {
   if (bush.hitsLeft <= 0) return;
   const x = bush.x - camera.x;
   const y = bush.y - camera.y;
+  // v13: the gather hit flash (see drawTree).
+  const flash = nodeHitFlash(bush);
+  const pop = 1 + 0.12 * flash;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(pop, pop);
+  ctx.translate(-x, -y);
   ctx.fillStyle = '#2c6e33';
   ctx.beginPath();
   ctx.arc(x, y, bush.size + 6, 0, Math.PI * 2);
@@ -511,6 +716,8 @@ function drawBush(ctx, bush, camera) {
       ctx.fill();
     }
   }
+  ctx.restore();
+  drawHitFlash(ctx, x, y, bush.size + 6, bush.size * 0.8, flash);
 }
 
 /** An ore deposit (Frost Ridge): a gold-veined rock. Mined with any axe. */
@@ -518,6 +725,13 @@ function drawOre(ctx, ore, camera) {
   if (ore.hitsLeft <= 0) return;
   const x = ore.x - camera.x;
   const y = ore.y - camera.y;
+  // v13: the gather hit flash (see drawTree).
+  const flash = nodeHitFlash(ore);
+  const pop = 1 + 0.12 * flash;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(pop, pop);
+  ctx.translate(-x, -y);
   ctx.fillStyle = '#7d7468';
   ctx.beginPath();
   ctx.moveTo(x - ore.size, y + 8);
@@ -536,6 +750,8 @@ function drawOre(ctx, ore, camera) {
   ctx.font = 'bold 11px sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('ORE', x, y - ore.size - 6);
+  ctx.restore();
+  drawHitFlash(ctx, x, y - ore.size * 0.4, ore.size, ore.size * 0.7, flash);
 }
 
 /** A herb bush (the Mire): small green fronds with pale flowers. */
@@ -543,6 +759,13 @@ function drawHerb(ctx, herb, camera) {
   if (herb.hitsLeft <= 0) return;
   const x = herb.x - camera.x;
   const y = herb.y - camera.y;
+  // v13: the gather hit flash (see drawTree).
+  const flash = nodeHitFlash(herb);
+  const pop = 1 + 0.12 * flash;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(pop, pop);
+  ctx.translate(-x, -y);
   ctx.strokeStyle = '#4c9a52';
   ctx.lineWidth = 2;
   for (let i = -1; i <= 1; i += 1) {
@@ -557,6 +780,8 @@ function drawHerb(ctx, herb, camera) {
   ctx.arc(x + 8, y - herb.size + 2, 3, 0, Math.PI * 2);
   ctx.arc(x, y - herb.size - 2, 3, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
+  drawHitFlash(ctx, x, y - herb.size / 2, 12, herb.size * 0.7, flash);
 }
 
 /** A watchtower: a tall timber post with a platform and a brazier. */
@@ -873,10 +1098,21 @@ function drawCampfire(ctx, fire, camera, time) {
   ctx.fillRect(x - 24, y - 44, 48, 5);
   ctx.fillStyle = fuelRatio > 0.35 ? '#ffb347' : '#ff5a3c';
   ctx.fillRect(x - 24, y - 44, 48 * fuelRatio, 5);
-  ctx.fillStyle = lit ? '#fff' : '#999';
-  ctx.font = 'bold 12px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(lit ? 'CAMPFIRE' : 'CAMPFIRE OUT', x, y + 32);
+  // v13: the label moved out — drawFireLabels draws it last (after the
+  // night light), so a bush can no longer eat the tail of the word
+  // (the B1 fix). The embers below are render-side and deterministic:
+  // 5 orange sparks on a fixed cycle, always visible in a screenshot.
+  if (lit) {
+    for (let i = 0; i < 5; i += 1) {
+      const cycle = (time * 0.5 + i * 0.2) % 1;
+      const ex = x + Math.sin(time * 2 + i * 2.1) * 6;
+      const ey = y - 6 - cycle * 36;
+      ctx.fillStyle = `rgba(255, 159, 28, ${1 - cycle})`;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 }
 
 function drawTorch(ctx, torch, camera, time) {
@@ -960,6 +1196,26 @@ function drawWolf(ctx, wolf, camera, world) {
       ctx.strokeStyle = 'rgba(255, 59, 48, 0.9)';
       ctx.lineWidth = 2;
       ctx.stroke();
+      // v13: a dashed ground line along the committed lunge direction —
+      // the same 140px reach as the wedge, with an arrowhead at the end.
+      const dir = wolf.attackDir || 0;
+      const lx = x + Math.cos(dir) * 140;
+      const ly = y + Math.sin(dir) * 140;
+      ctx.strokeStyle = 'rgba(255, 59, 48, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(lx, ly);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(255, 59, 48, 0.85)';
+      ctx.beginPath();
+      ctx.moveTo(lx, ly);
+      ctx.lineTo(lx - Math.cos(dir - 0.5) * 10, ly - Math.sin(dir - 0.5) * 10);
+      ctx.lineTo(lx - Math.cos(dir + 0.5) * 10, ly - Math.sin(dir + 0.5) * 10);
+      ctx.closePath();
+      ctx.fill();
     }
     ctx.fillStyle = '#ff3b30';
     ctx.font = 'bold 20px sans-serif';
@@ -993,10 +1249,18 @@ function drawWolf(ctx, wolf, camera, world) {
   }
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(wolf.facing * scale, scale);
+  // v13: the hit flash — white at the peak (the first ~2 frames) plus a
+  // slight scale pop. The windup body pulses red on the same sin as the
+  // wedge, so the telegraph reads on the wolf itself too.
+  const hitFlash = Math.max(0, wolf.flash || 0) / 0.2;
+  const pop = 1 + 0.12 * hitFlash;
+  const windupRed = wolf.state === 'windup' && !isSpitter && Math.sin(world.time * 14) > 0;
+  ctx.scale(wolf.facing * scale * pop, scale * pop);
   // An Ashfang is charcoal-dark with ember eyes; an ordinary wolf is grey;
   // an elite is dark red; a spitter is sickly green; a burrower is mud-brown.
-  ctx.fillStyle = wolf.flash > 0 ? '#ff8a8a' : (isAsh ? '#2e2823' : isElite ? '#5e2a22' : isSpitter ? '#4c6e2a' : isBurrower ? '#6b4a26' : '#7d7468');
+  ctx.fillStyle = hitFlash > 0.8 ? '#ffffff'
+    : windupRed ? '#e23b2e'
+    : wolf.flash > 0 ? '#ff8a8a' : (isAsh ? '#2e2823' : isElite ? '#5e2a22' : isSpitter ? '#4c6e2a' : isBurrower ? '#6b4a26' : '#7d7468');
   ctx.beginPath();
   ctx.ellipse(0, 0, 22, 12, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -1118,6 +1382,26 @@ function drawBoss(ctx, boss, camera, world) {
     ctx.strokeStyle = 'rgba(255, 59, 48, 0.9)';
     ctx.lineWidth = 2;
     ctx.stroke();
+    // v13: the dashed ground line along the committed lunge direction —
+    // the same 160px reach as the wedge (see drawWolf).
+    const dir = boss.attackDir || 0;
+    const lx = x + Math.cos(dir) * 160;
+    const ly = y + Math.sin(dir) * 160;
+    ctx.strokeStyle = 'rgba(255, 59, 48, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(lx, ly);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(255, 59, 48, 0.85)';
+    ctx.beginPath();
+    ctx.moveTo(lx, ly);
+    ctx.lineTo(lx - Math.cos(dir - 0.5) * 10, ly - Math.sin(dir - 0.5) * 10);
+    ctx.lineTo(lx - Math.cos(dir + 0.5) * 10, ly - Math.sin(dir + 0.5) * 10);
+    ctx.closePath();
+    ctx.fill();
     ctx.fillStyle = '#ff3b30';
     ctx.font = 'bold 22px sans-serif';
     ctx.textAlign = 'center';
@@ -1147,9 +1431,16 @@ function drawBoss(ctx, boss, camera, world) {
   }
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(boss.facing, 1);
+  // v13: the hit flash — white at the peak plus a slight scale pop (see
+  // drawWolf). The heavy-windup body pulses red on the wedge's sin.
+  const hitFlash = Math.max(0, boss.flash || 0) / 0.2;
+  const pop = 1 + 0.12 * hitFlash;
+  const windupRed = boss.state === 'windup' && boss.attackPattern === 'heavy' && Math.sin(world.time * 14) > 0;
+  ctx.scale(boss.facing * pop, pop);
   // A hulking ember figure: dark body, molten cracks, a crown of horns.
-  ctx.fillStyle = boss.flash > 0 ? '#ff8a8a' : '#1f1813';
+  ctx.fillStyle = hitFlash > 0.8 ? '#ffffff'
+    : windupRed ? '#e23b2e'
+    : boss.flash > 0 ? '#ff8a8a' : '#1f1813';
   ctx.beginPath();
   ctx.ellipse(0, 0, 42, 26, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -1344,6 +1635,29 @@ function drawPlayer(ctx, world, camera) {
     ctx.font = 'bold 13px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('CHOP!', x, y - 34);
+  }
+  // v13: step dust — two puffs behind the feet while moving, pure in
+  // world time (a fixed cycle), so the dust is deterministic.
+  if (player.moving) {
+    for (let i = 0; i < 2; i += 1) {
+      const cycle = (world.time * 2 + i * 0.5) % 1;
+      const dx = x - player.facing * (8 + cycle * 14);
+      const dy = y + 10 - cycle * 4;
+      ctx.fillStyle = `rgba(190, 175, 140, ${0.5 * (1 - cycle)})`;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 2 + cycle * 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // v13: bleeding — a blood drop at the feet every 0.5s (see
+  // bloodDropCycle), plus the red corner pulse in drawHud.
+  for (const drop of bloodDropCycle(world)) {
+    const offsets = [[-8, 10], [6, 12], [0, 14]];
+    const [ox, oy] = offsets[drop.k];
+    ctx.fillStyle = `rgba(200, 30, 30, ${drop.alpha})`;
+    ctx.beginPath();
+    ctx.arc(x + ox, y + oy, 2.5 + drop.age * 1.5, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 
@@ -1548,6 +1862,24 @@ export function drawHud(ctx, world, screen) {
     ctx.beginPath();
     ctx.arc(x + 14, barY + 26, 10, 0, Math.PI * 2);
     ctx.fill();
+    // v13: the hotkey badge — a small keycap under the icon, the key
+    // that spends or uses the item (SLOT_BADGES, from the real bindings
+    // in input.js). It sits in the free strip below the icon, so it
+    // never touches the label or the count, and never moves the slot.
+    const badge = SLOT_BADGES[slot.key];
+    if (badge) {
+      ctx.fillStyle = 'rgba(8, 12, 8, 0.85)';
+      ctx.beginPath();
+      ctx.roundRect(x + 6, barY + 36, 16, 12, 3);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(badge, x + 14, barY + 45);
+    }
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 14px sans-serif';
     ctx.textAlign = 'left';
@@ -1555,45 +1887,70 @@ export function drawHud(ctx, world, screen) {
     ctx.font = 'bold 15px sans-serif';
     ctx.fillText(`× ${slot.count}`, x + 28, barY + 42);
   });
-  // Build menu, bottom left. v12: it starts at y=300 — below the taller
-  // 280px status panel (the old y=240 crossed the panel's bottom edge) —
-  // and every line is shortened to fit the 268px panel plus a fitLine
-  // backstop, so no instruction runs past the panel edge. The full
-  // costs live in How to Play.
-  drawPanel(ctx, 12, 300, 268, 412);
-  ctx.fillStyle = '#ffd166';
-  ctx.font = 'bold 14px sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText('BUILD  (stand near, press key)', 24, 320);
-  ctx.fillStyle = '#fff';
-  ctx.font = '13px sans-serif';
-  const buildLines = [
-    `[1] Campfire — ${BUILD_COST.campfire.wood} wood ${BUILD_COST.campfire.stone} stone`,
-    `[2] Wall — ${BUILD_COST.wall.wood} wood`,
-    `[3] Workbench — ${BUILD_COST.workbench.wood} wood ${BUILD_COST.workbench.stone} stone`,
-    '[4] Craft torch   [5] Plant torch',
-    '[C] Cook meal   [G] Eat meal',
-    `[X] Stoke fire (${CRAFT.refuelWoodCost} wood, +${CRAFT.refuelSeconds}s)`,
-    `[Z] Reinforce wall (${REINFORCE.stoneCost} stone)`,
-    `[B] Storm shelter (${SHELTER.woodCost} wood ${SHELTER.stoneCost} stone)`,
-    '[V] Beacon — build / light / stoke',
-    `[H] Repair beacon (${REPAIR.woodCost} wood → +${REPAIR.heal} HP)`,
-    '[J] Rod (4w+2s)   [Q] Fish at shore (3s)',
-    '[K] Cook fish meal (1 fish 1 wood)',
-    '[6] Bench up   [7] Axe   [8] Armor',
-    '[9] Watchtower (6w+4s, max 2)',
-    '[0] Trap (4w+2s, max 3; rearm 1w)',
-    '[U] Farm (4w+2s, max 2)',
-    '[T] Drink (2s)   [N] Sleep (30s)',
-    '[I] Bandage   [M] Medicine',
-    '[L] Warehouse (6w+4s)',
-    '[Y] Deposit   [P] Withdraw',
-    '[E] Gather / attack   [F] Eat berries',
-    `[Space] Dodge — ${DODGE.distance}px, ${DODGE.hungerCost} hunger`,
-  ];
-  buildLines.forEach((line, i) => {
-    ctx.fillText(fitLine(ctx, line, 244), 24, 336 + i * 17);
-  });
+  // Build menu, bottom left. v13: folded by default — the 22-line wall
+  // is one Tab away. The folded panel shows the three core keys, the
+  // contextual line when one applies, and the weakest line of all,
+  // [Tab]. Expanded, the panel is the untouched v12 wall (same rect,
+  // same 22 lines at 17px pitch), retitled so the fold is discoverable.
+  // Pitch is the 24px scale; the title is 14px bold gold, the core
+  // lines 14px, the Tab line 12px regular muted — the hierarchy reads
+  // in greyscale, not just in colour.
+  const buildRect = L.buildMenu;
+  drawPanel(ctx, buildRect.x, buildRect.y, buildRect.w, buildRect.h);
+  if (world.showAllControls) {
+    ctx.fillStyle = '#ffd166';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('BUILD — Tab to fold', 24, 320);
+    ctx.fillStyle = '#fff';
+    ctx.font = '13px sans-serif';
+    const buildLines = [
+      `[1] Campfire — ${BUILD_COST.campfire.wood} wood ${BUILD_COST.campfire.stone} stone`,
+      `[2] Wall — ${BUILD_COST.wall.wood} wood`,
+      `[3] Workbench — ${BUILD_COST.workbench.wood} wood ${BUILD_COST.workbench.stone} stone`,
+      '[4] Craft torch   [5] Plant torch',
+      '[C] Cook meal   [G] Eat meal',
+      `[X] Stoke fire (${CRAFT.refuelWoodCost} wood, +${CRAFT.refuelSeconds}s)`,
+      `[Z] Reinforce wall (${REINFORCE.stoneCost} stone)`,
+      `[B] Storm shelter (${SHELTER.woodCost} wood ${SHELTER.stoneCost} stone)`,
+      '[V] Beacon — build / light / stoke',
+      `[H] Repair beacon (${REPAIR.woodCost} wood → +${REPAIR.heal} HP)`,
+      '[J] Rod (4w+2s)   [Q] Fish at shore (3s)',
+      '[K] Cook fish meal (1 fish 1 wood)',
+      '[6] Bench up   [7] Axe   [8] Armor',
+      '[9] Watchtower (6w+4s, max 2)',
+      '[0] Trap (4w+2s, max 3; rearm 1w)',
+      '[U] Farm (4w+2s, max 2)',
+      '[T] Drink (2s)   [N] Sleep (30s)',
+      '[I] Bandage   [M] Medicine',
+      '[L] Warehouse (6w+4s)',
+      '[Y] Deposit   [P] Withdraw',
+      '[E] Gather / attack   [F] Eat berries',
+      `[Space] Dodge — ${DODGE.distance}px, ${DODGE.hungerCost} hunger`,
+    ];
+    buildLines.forEach((line, i) => {
+      ctx.fillText(fitLine(ctx, line, 244), 24, 336 + i * 17);
+    });
+  } else {
+    const prompt = contextualPrompt(world);
+    ctx.fillStyle = '#ffd166';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('CONTROLS', 24, 324);
+    ctx.fillStyle = '#fff';
+    ctx.font = '14px sans-serif';
+    ctx.fillText('[E] Gather / Attack', 24, 348);
+    ctx.fillText('[Space] Dodge', 24, 372);
+    ctx.fillText('[1] Campfire', 24, 396);
+    if (prompt) {
+      ctx.fillStyle = '#9dff8a';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText(fitLine(ctx, prompt, 244), 24, 420);
+    }
+    ctx.fillStyle = '#8a9a8a';
+    ctx.font = '12px sans-serif';
+    ctx.fillText('[Tab] All Controls & Craft', 24, prompt ? 444 : 420);
+  }
   // Log, bottom right.
   ctx.textAlign = 'right';
   ctx.font = '13px sans-serif';
@@ -1687,6 +2044,45 @@ export function drawHud(ctx, world, screen) {
     ctx.font = 'bold 15px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(fitLine(ctx, `💡 ${hint}`, 620), VIEW_WIDTH / 2, hy + 22);
+  }
+  // v13: the counter flash — a big COUNTER! over the fight, on a scrim
+  // pill, for 0.6s of sim time after a counterattack lands. 30px bold
+  // is twice the 13–15px HUD body text (the 50–100% rule); the pill
+  // keeps it readable over any backdrop. The shake that comes with it
+  // respects the shake setting (cameraFor).
+  if (world.counterFx && world.time < world.counterFx.until) {
+    const text = 'COUNTER!';
+    ctx.font = 'bold 30px sans-serif';
+    const w = estimateTextWidth(text, 30);
+    const cx = VIEW_WIDTH / 2;
+    const cy = 300;
+    ctx.fillStyle = 'rgba(8, 12, 8, 0.62)';
+    ctx.beginPath();
+    ctx.roundRect(cx - w / 2 - 16, cy - 30, w + 32, 44, 10);
+    ctx.fill();
+    ctx.fillStyle = '#ffe66d';
+    ctx.textAlign = 'center';
+    ctx.fillText(text, cx, cy);
+  }
+  // v13: the bleeding corner pulse — a red vignette that breathes while
+  // the player bleeds — and the cold vignette — blue frost corners while
+  // warmth is under 30. Both are drawn last so they read over every
+  // panel, and both are pure functions of sim state (never the reverse).
+  if (player.bleeding) {
+    const pulse = 0.15 + 0.1 * Math.sin(world.time * 6);
+    const g = ctx.createRadialGradient(VIEW_WIDTH / 2, VIEW_HEIGHT / 2, 240, VIEW_WIDTH / 2, VIEW_HEIGHT / 2, 720);
+    g.addColorStop(0, 'rgba(200, 30, 30, 0)');
+    g.addColorStop(1, `rgba(200, 30, 30, ${pulse})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
+  }
+  const frost = frostVignetteAlpha(world);
+  if (frost > 0) {
+    const g = ctx.createRadialGradient(VIEW_WIDTH / 2, VIEW_HEIGHT / 2, 240, VIEW_WIDTH / 2, VIEW_HEIGHT / 2, 720);
+    g.addColorStop(0, 'rgba(120, 180, 255, 0)');
+    g.addColorStop(1, `rgba(120, 180, 255, ${frost})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
   }
   ctx.restore();
 }
@@ -1827,9 +2223,13 @@ export function drawGameOver(ctx, world) {
 
 /** One menu button: selected gets the gold outline, disabled gets grey. */
 function drawMenuButton(ctx, b, selected, labelOverride) {
+  // v13: opaque fills — the old translucent fills (0.25 selected, 0.62
+  // normal) let a world label ghost through the button; the menu shot
+  // caught CAMPFIRE showing through New Game even under the 0.88
+  // scrim. The hues match the old rendered look, only the alpha is 1.
   ctx.fillStyle = b.enabled
-    ? (selected ? 'rgba(255, 230, 109, 0.25)' : 'rgba(10, 14, 20, 0.62)')
-    : 'rgba(10, 14, 20, 0.35)';
+    ? (selected ? '#6b5f2a' : '#12180f')
+    : '#252b25';
   ctx.beginPath();
   ctx.roundRect(b.x, b.y, b.w, b.h, 8);
   ctx.fill();
@@ -1855,6 +2255,16 @@ export function drawMenu(ctx, flow, settings) {
     buttons.forEach((b, i) => drawMenuButton(ctx, b, i === flow.selected, overrides ? overrides[b.id] : null));
   };
   if (flow.screen === MENU_TITLE) {
+    // v13: the scrim plate (the B2 fix) — a dark panel behind the whole
+    // title column, measured from the actual strings (titleScrimRect),
+    // so no world label (FROST RIDGE, CAMPFIRE) can show through
+    // behind the menu. The footer moves to y=672: 48px below the last
+    // button's bottom edge (624), on the scale.
+    const scrim = titleScrimRect();
+    ctx.fillStyle = 'rgba(8, 12, 8, 0.88)';
+    ctx.beginPath();
+    ctx.roundRect(scrim.x, scrim.y, scrim.w, scrim.h, 16);
+    ctx.fill();
     ctx.fillStyle = '#ffe66d';
     ctx.font = 'bold 84px Georgia, serif';
     ctx.fillText('EMBERWILD', VIEW_WIDTH / 2, 200);
@@ -1867,7 +2277,7 @@ export function drawMenu(ctx, flow, settings) {
     drawButtons();
     ctx.font = '14px sans-serif';
     ctx.fillStyle = '#cfe3c0';
-    ctx.fillText('An original survival game — no network, no borrowed art, all drawn in code.', VIEW_WIDTH / 2, 620);
+    ctx.fillText('An original survival game — no network, no borrowed art, all drawn in code.', VIEW_WIDTH / 2, 672);
   } else if (flow.screen === MENU_HOWTO) {
     ctx.fillStyle = '#ffe66d';
     ctx.font = 'bold 48px Georgia, serif';

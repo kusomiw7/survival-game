@@ -10,7 +10,7 @@
 export const SFX_NAMES = [
   'chop', 'gather', 'pickup', 'hit', 'dodge', 'bite', 'eat', 'drink',
   'cook', 'build', 'repair', 'trap', 'beacon', 'stoke', 'victory',
-  'defeat', 'sleep', 'heal', 'click',
+  'defeat', 'sleep', 'heal', 'click', 'counter',
 ];
 
 // The ambient pad: a slow, quiet chord cycle (Am – F – C – G), one chord
@@ -147,6 +147,9 @@ function synth(engine, name) {
     case 'gather': tone('sine', 520, 0.08, 0.25, 760); break;
     case 'pickup': tone('sine', 660, 0.07, 0.3, 990); break;
     case 'hit': tone('square', 220, 0.08, 0.35, 90); noise(0.05, 0.2, 1400); break;
+    // v13: the counter thud — a low, heavy hit under the regular 'hit':
+    // a square wave falling 160 -> 50 Hz plus a short low rumble.
+    case 'counter': tone('square', 160, 0.16, 0.5, 50); noise(0.09, 0.35, 500); break;
     case 'dodge': noise(0.18, 0.3, 2400, 300); break;
     case 'bite': tone('sawtooth', 140, 0.16, 0.5, 55); noise(0.1, 0.3, 500); break;
     case 'eat': tone('sine', 300, 0.06, 0.3, 180); tone('sine', 380, 0.06, 0.25, 220); break;

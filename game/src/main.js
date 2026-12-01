@@ -5,7 +5,7 @@
 // settings and saves live in localStorage (autosave at each dawn, save on
 // quit), and the WebAudio sound engine starts on the first gesture.
 import { DAY_LENGTH_SECONDS, STEP, VIEW_HEIGHT, VIEW_WIDTH } from './config.js';
-import { createWorld, resetWorld, stepWorld, EVENT_DAY_PASSED } from './world.js';
+import { createWorld, resetWorld, stageQuickSiege, stepWorld, EVENT_DAY_PASSED } from './world.js';
 import { consumeAnyKey, consumeMenuKeys, consumeOneShots, createInput, escapePressed, pollWorldInput, restartPressed } from './input.js';
 import { cameraFor, drawGameOver, drawHud, drawMenu, drawVictory, drawWorld, SCREEN_OVER, SCREEN_PAUSE, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN } from './render.js';
 import { stageShot, stageTitle } from './shots.js';
@@ -38,6 +38,12 @@ let screen = SCREEN_TITLE;
 let menuFlow = createMenuFlow(!!loadSave(store));
 let accumulator = 0;
 let lastTime = 0;
+// v13: the counter hitstop — a wall-time freeze, never sim time. See
+// tick(): when player.counterattacks rises, the next 40ms of rAF time
+// is dropped before stepping. prevCounterattacks tracks the last seen
+// count so a world reset (counterattacks back to 0) never triggers it.
+let hitstopUntil = 0;
+let prevCounterattacks = 0;
 
 function announce(text) {
   if (statusLine) statusLine.textContent = text;
@@ -59,10 +65,24 @@ function executeMenuAction(action) {
   switch (action) {
     case 'new':
       resetWorld(world);
+      hitstopUntil = 0;
+      prevCounterattacks = 0;
       screen = SCREEN_PLAY;
       sound.startMusic();
       announce('Playing Emberwild. Gather by day, survive the night.');
       return;
+    case 'siege': {
+      // v13: Quick Siege — a fixed staged Day 3 dusk run. stageQuickSiege
+      // resets the world itself, then stages the camp, the unlit beacon
+      // and the starter resources. It never touches the classic save.
+      stageQuickSiege(world);
+      hitstopUntil = 0;
+      prevCounterattacks = 0;
+      screen = SCREEN_PLAY;
+      sound.startMusic();
+      announce('Quick Siege — Day 3 dusk. Light the beacon (V) and hold the signal 25s.');
+      return;
+    }
     case 'continue': {
       const doc = loadSave(store);
       const restored = doc ? deserializeWorld(doc) : null;
@@ -87,7 +107,9 @@ function executeMenuAction(action) {
       return;
     case 'quit':
       // Save & Quit to Menu: the run waits exactly where it is.
-      storeSave(store, world, settings);
+      // v13: a siege run never saves — quitting it leaves the classic
+      // save exactly as it was.
+      if (world.mode !== 'siege') storeSave(store, world, settings);
       sound.stopMusic();
       screen = SCREEN_TITLE;
       menuFlow = createMenuFlow(true);
@@ -191,6 +213,16 @@ function tick(time) {
     // Any key or click dismisses the active tutorial hint.
     if (input.clicked || consumeAnyKey(input)) dismissTutorial(world);
     const frameInput = pollWorldInput(input, cameraFor(world, settings), world);
+    // v13: counter hitstop — presentation only. When the counter count
+    // rises, the next 40ms of wall time is dropped: this frame draws but
+    // does not step, and the dropped time never enters the accumulator,
+    // the sim, or the replay hash. The rAF timestamp and performance.now()
+    // share one clock, so the comparison is direct. A reset world has
+    // counterattacks 0, which is never > prev, so no stale trigger.
+    const counters = world.player.counterattacks;
+    if (counters > prevCounterattacks) hitstopUntil = time + 40;
+    prevCounterattacks = counters;
+    if (time < hitstopUntil) { drawFrame(); return; }
     accumulator += dt;
     let guard = 0;
     let consumed = false;
@@ -236,11 +268,14 @@ function tick(time) {
       }
     }
     // Autosave at each dawn: the save is always the last living morning.
-    if (frameEvents & EVENT_DAY_PASSED) storeSave(store, world, settings);
+    // v13: a siege run never autosaves — it must not overwrite the
+    // classic save.
+    if ((frameEvents & EVENT_DAY_PASSED) && world.mode !== 'siege') storeSave(store, world, settings);
     if (world.gameOver) {
       // Death ends the run: the save is deleted, so Continue cannot
       // resurrect a dead wanderer. Retry starts fresh.
-      clearSave(store);
+      // v13: a siege death must NEVER delete the classic save.
+      if (world.mode !== 'siege') clearSave(store);
       sound.stopMusic();
       screen = SCREEN_OVER;
       announce('Game over. Press R to try again.');
@@ -256,7 +291,8 @@ function tick(time) {
     // Continue Surviving: the win is banked, endless mode carries on.
     // Esc saves and quits to the menu instead.
     if (escapePressed(input)) {
-      storeSave(store, world, settings);
+      // v13: a siege victory never saves over the classic save.
+      if (world.mode !== 'siege') storeSave(store, world, settings);
       sound.stopMusic();
       screen = SCREEN_TITLE;
       menuFlow = createMenuFlow(true);
@@ -273,10 +309,18 @@ function tick(time) {
   } else if (screen === SCREEN_OVER) {
     // R retries immediately; Esc goes to the menu.
     if (restartPressed(input)) {
-      resetWorld(world);
+      // v13: a siege death retries the SIEGE (same staged start), not a
+      // classic Day 1 run. stageQuickSiege resets the world itself.
+      const wasSiege = world.mode === 'siege';
+      if (wasSiege) stageQuickSiege(world);
+      else resetWorld(world);
+      hitstopUntil = 0;
+      prevCounterattacks = 0;
       screen = SCREEN_PLAY;
       sound.startMusic();
-      announce('Playing Emberwild. Gather by day, survive the night.');
+      announce(wasSiege
+        ? 'Quick Siege — Day 3 dusk. Light the beacon (V) and hold the signal 25s.'
+        : 'Playing Emberwild. Gather by day, survive the night.');
     } else if (escapePressed(input)) {
       screen = SCREEN_TITLE;
       menuFlow = createMenuFlow(!!loadSave(store));

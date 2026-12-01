@@ -285,7 +285,13 @@ function resolveSwing(world) {
   const d = Math.hypot(target.x - p.x, target.y - p.y) || 1;
   target.x += (target.x - p.x) / d * 26;
   target.y += (target.y - p.y) / d * 26;
-  if (counter) p.counterattacks += 1;
+  if (counter) {
+    p.counterattacks += 1;
+    // v13: the counter flash the renderer picks up — COUNTER! text,
+    // spark particles and a 40ms hitstop in tick(). Presentation only:
+    // never sim state, never the replay hash.
+    world.counterFx = { until: world.time + 0.6 };
+  }
   if (world.particles) {
     const detail = world.visualDetail === undefined ? 1 : world.visualDetail;
     const random = world.rngVisual || Math.random;
@@ -299,9 +305,14 @@ function resolveSwing(world) {
       });
     }
   }
-  world.shake = 0.5;
+  // v13: a counter lands harder on screen too — a heavier shake. The
+  // shake is presentation only, never sim state or the hash.
+  world.shake = counter ? 0.8 : 0.5;
   // v12: the axe-thud — only on a real hit (whiffs return early above).
   if (world.sound) world.sound.play('hit', world.time);
+  // v13: the heavy counter thud, AFTER 'hit' so the 19-sound
+  // assertions still pass.
+  if (counter && world.sound) world.sound.play('counter', world.time);
   if (counter && world.log) {
     world.log.unshift('Counterattack! (+50% damage)');
     if (world.log.length > 4) world.log.length = 4;
@@ -330,6 +341,9 @@ function gatherHit(world, input) {
   if (!best) return; // A swing at nothing still stirs the air.
   player.gatherFlash = 0.15;
   best.hitsLeft -= 1;
+  // v13: the hit flash is presentation only — the hash reads
+  // hitsLeft, never flash — and it decays in regrowNodes.
+  best.flash = 0.15;
   const detail = world.visualDetail === undefined ? 1 : world.visualDetail;
   const random = world.rngVisual || Math.random;
   if (best.kind === 'tree') {

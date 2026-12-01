@@ -91,6 +91,16 @@ export function createWorld(seed = WORLD_SEED_DEFAULT) {
     tutorial: createTutorial(),
     victory: false,
     fullVictory: false,
+    // v13: the run type ('classic' or 'siege') — it enters the gameplay
+    // hash only when it is not classic (see gameplayHash), so a classic
+    // hash stays byte-identical to v11/v12. The counter flash is
+    // presentation only (0.6s of sim time after a counterattack lands):
+    // it drives the COUNTER! text, the hitstop and the heavy sound, and
+    // never enters the hash. showAllControls is the Tab-folded key list
+    // (input.js mirrors it here once a frame); also presentation only.
+    mode: 'classic',
+    counterFx: null,
+    showAllControls: false,
     // Two victory milestones, independent flags: the beacon (survival
     // ending) and Ashlord's defeat (full campaign completion).
     progress: { beaconCompleted: false, ashlordDefeated: false },
@@ -190,12 +200,17 @@ export function resetWorld(world) {
   world.lastCapLogAt = -99;
   // v12: a fresh run forgets the last death and the tutorial, but keeps
   // the sound engine (it is attached once at boot, not per run).
+  // v13: a fresh run is a classic run (stageQuickSiege sets 'siege'
+  // after this), with no counter flash and the key list folded.
   world.deathCause = null;
   world.lastDamageCause = null;
   world.dayBanner = null;
   world.tutorial = createTutorial();
   world.victory = false;
   world.fullVictory = false;
+  world.mode = 'classic';
+  world.counterFx = null;
+  world.showAllControls = false;
   world.progress = { beaconCompleted: false, ashlordDefeated: false };
   world.particles = [];
   world.floaters = [];
@@ -276,6 +291,65 @@ export function resetWorld(world) {
   // The starter camp: one campfire already burning so night one is survivable.
   buildCampfireAt(world, world.player.x + 90, world.player.y - 60, true);
   pushLog(world, 'Day 1 — gather wood, stone and berries before dark.');
+  return world;
+}
+
+/** Quick Siege (v13): a FIXED staged run at Day 3 dusk — the teacher's
+ * "climax front-loading". No new enemy logic, no balance numbers: the
+ * camp is the classic pilot's camp layout (bench 1540,960; beacon
+ * 1466,990; starter fire 1390,880), the beacon is pre-built but UNLIT
+ * (the player lights it at night, V, with the existing machinery), and
+ * night falls in ~10s of sim time, when the existing Night 3 spawn
+ * queue (Ashfang first, then the pack) and the existing siege
+ * assignment (up to 2 ordinary wolves on a lit beacon) take over. The
+ * staging is fully deterministic: fixed coordinates, fixed resources,
+ * no RNG draws — the same seed stages the same world, and the mode +
+ * the staged state enter the gameplay hash. A siege run never touches
+ * the classic save (see save.js + main.js). */
+export function stageQuickSiege(world) {
+  resetWorld(world);
+  world.mode = 'siege';
+  world.day = 3;
+  // Night in exactly ~10s: (0.58 - 0.4758) * 96 = 10.0s. The 12s
+  // Ashstorm warning window (clock 0.455) already passed before the run
+  // started, so the log warning is marked done; the banner still shows
+  // while the clock sits inside the window.
+  world.clock = 0.4758;
+  world.stormWarned = true;
+  world.lastSpawn = 0;
+  const player = world.player;
+  player.facing = 1;
+  // Starter state — deliberately TIGHT (tuned by the adversarial
+  // distribution, staging only, never the balance numbers). The fiction
+  // is arriving at the camp bloodied at dusk: the player starts hurt
+  // (20 HP — maxHealth, bite damage and healing rates are untouched),
+  // with 8 wood (light the beacon for 4, then two stokes or repairs
+  // in total), no food at all, and no bandages or meals. Stone axe
+  // is the default tier; torches stay at 1.
+  player.health = 20;
+  player.wood = 8;
+  player.stone = 12;
+  player.berries = 0;
+  player.meals = 0;
+  player.bandages = 0;
+  // The starter fire is lit but nearly dead (30s of fuel — it burns
+  // 1.5x in the Ashstorm, so it dies ~20s into the night unless the
+  // pilot feeds it from the same scarce wood as the beacon; 30s, not
+  // 20s, so the fire is still burning at the first counter — the
+  // siege shot needs a live fire for its embers).
+  if (world.fires[0]) world.fires[0].fuel = 30;
+  // The workbench (tier 1) and the pre-built, unlit beacon, at the
+  // classic pilot's camp coordinates. The beacon starts HALF-DAMAGED
+  // (60/120 HP): it has weathered the wild, and keeping it alive
+  // through the siege is the fight — the pilot must repair it with the
+  // same scarce wood it stokes with.
+  world.workbenches.push({ x: 1540, y: 960, tier: 1 });
+  world.beacon = {
+    x: 1466, y: 990, health: 60, maxHealth: BEACON.maxHealth,
+    lit: false, fuel: 0, maxFuel: BEACON.maxFuel,
+    signal: 0, signalDone: false, flash: 0, repairCooldown: 0,
+  };
+  pushLog(world, 'Quick Siege — Day 3 dusk. Light the beacon (V) and hold the signal 25s!');
   return world;
 }
 
@@ -383,6 +457,12 @@ export function gameplayHash(world) {
     `G${world.progress.beaconCompleted ? 1 : 0},${world.progress.ashlordDefeated ? 1 : 0},${world.fullVictory ? 1 : 0}`,
     `R${rngState(world.rngTerrain)},${rngState(world.rngGame)}`,
   ];
+  // v13: the run type enters the hash — but only when it is not classic,
+  // so a classic hash stays byte-identical to v11/v12 (the v12 replay
+  // records reproduce exactly). A siege hash can never equal a classic
+  // hash: the extra part is present. The staged start state itself
+  // (day, clock, beacon, workbench, resources) is already hashed below.
+  if (world.mode && world.mode !== 'classic') parts.push(`M${world.mode}`);
   const p = world.player;
   if (p) {
     parts.push(`p${r(p.x)},${r(p.y)},${r(p.health)},${r(p.hunger)},${p.wood},${p.stone},${p.berries},${p.meals},${p.torches},${p.wolvesSlain},${p.woodGathered},${p.stoneGathered},${p.berriesGathered},${p.builtCount},${r(p.attackCooldown)},${p.hasRod ? 1 : 0},${p.fish}`);
@@ -506,6 +586,10 @@ export function assignSiegeWolves(world) {
 function regrowNodes(world, dt) {
   for (const list of [world.trees, world.rocks, world.bushes, world.ores || [], world.herbs || []]) {
     for (const node of list) {
+      // v13: the gather hit flash (white, 2 frames of peak + a scale
+      // pop in the renderer) decays here, next to the other per-node
+      // timers. It is presentation only — the hash reads hitsLeft alone.
+      if (node.flash > 0) node.flash -= dt;
       if (node.hitsLeft > 0) continue;
       node.respawnIn -= dt;
       if (node.respawnIn <= 0) {

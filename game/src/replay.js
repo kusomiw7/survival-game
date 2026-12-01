@@ -413,6 +413,10 @@ export function replayPilot(world, state) {
   // boss) may move it, or the sleep is lost to its own input (a farm
   // harvest or a drink detour mid-sleep wakes the sleeper).
   if (world.player.sleeping) return applyStuckRecovery(world, state, baseInput(world));
+  // v13: a Quick Siege run plays the siege pilot from the staged dusk —
+  // the dusk hold, then the existing siege defence once night falls.
+  // The classic dispatch below is untouched.
+  if (state.mode === 'siege') return siegeRunPilot(world, state);
   // Night 5: Ashlord is active — the boss pilot runs the fight. The boss
   // is stepped after the pack, so the pilot's killing blow resolves first.
   if (world.boss) input = bossPilot(world, state);
@@ -420,6 +424,26 @@ export function replayPilot(world, state) {
   else if (night) input = nightPilot(world, state);
   else input = dayPilot(world, state);
   return applyStuckRecovery(world, state, input);
+}
+
+/** Quick Siege (v13): the staged Day 3 dusk run. Before night, hold by
+ * the starter fire and stay warm — no beacon press (activateBeacon
+ * refuses before nightfall, and spamming it would only fill the log).
+ * Once night falls, the existing siege defence takes over: light the
+ * beacon, repair and stoke it, fight the wolves off it. */
+function siegeRunPilot(world, state) {
+  if (!isNight(world)) {
+    const dodge = maybeDodge(world, state);
+    if (dodge) return dodge;
+    const aid = firstAidStep(world, state);
+    if (aid) return aid;
+    const p = world.player;
+    const fire = world.fires[0];
+    if (!fire) return baseInput(world);
+    const mv = moveToward(p.x, p.y, fire.x + 50, fire.y + 40);
+    return baseInput(world, { mx: mv.mx, my: mv.my, aimX: fire.x, aimY: fire.y });
+  }
+  return siegePilot(world, state);
 }
 
 function siegePilot(world, state) {
@@ -1253,6 +1277,10 @@ function noteAction(state, world, action) {
 export function createReplayState(options = {}) {
   return {
     task: 'gather-wood-1', wallIndex: 0, wallsBefore: 0, repairs: 0, actions: [],
+    // v13: the run type the pilot plays — 'classic' (the full 5-day
+    // campaign) or 'siege' (the staged Quick Siege: dusk hold, then the
+    // existing siege defence). The classic pilot never sees this field.
+    mode: options.mode || 'classic',
     // Food strategy: 'day' (the v8 default — fish on Day 1, home before
     // dusk), 'none' (berries only, no rod, no fishing) or 'late' (rod on
     // Day 1, fish during the Night 3 siege after the signal is banked).

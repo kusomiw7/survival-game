@@ -71,6 +71,9 @@ export function storeSettings(store, settings) {
  * for a dead run (a game-over world is never saved). */
 export function serializeWorld(world, settings) {
   if (!world || !world.player || world.gameOver) return null;
+  // v13: a siege run is never saved — a deserialized world is always a
+  // classic run (its mode is the createWorld default, 'classic').
+  if (world.mode === 'siege') return null;
   const p = world.player;
   const doc = {
     version: SAVE_VERSION,

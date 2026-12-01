@@ -45,6 +45,9 @@ export function createInput(canvas) {
     craftRequest: false,
     // v12: Escape pauses the game (and goes back / resumes in menus).
     escapeRequest: false,
+    // v13: Tab folds/unfolds the full key list (presentation only — the
+    // renderer reads world.showAllControls, mirrored once a frame).
+    showAllControls: false,
     // v12: edge-triggered menu navigation keys, drained by main.js.
     menuKeys: [],
     // v12: any-key edge (for dismissing tutorial hints) — set on every
@@ -61,7 +64,9 @@ export function createInput(canvas) {
 
   window.addEventListener('keydown', (event) => {
     const key = keyName(event);
-    if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) event.preventDefault();
+    // v13: Tab is the fold toggle — it must be prevented, or the
+    // browser moves keyboard focus away from the canvas.
+    if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'tab'].includes(key)) event.preventDefault();
     if (event.repeat) return;
     input.keys.add(key);
     // v12: any-key edge for tutorial dismiss.
@@ -99,6 +104,10 @@ export function createInput(canvas) {
     else if (key === 'r') input.restartRequest = true;
     else if (key === 'enter') input.startRequest = true;
     else if (key === 'escape') input.escapeRequest = true;
+    // v13: Tab folds/unfolds the full key list. It is not a one-shot:
+    // it flips immediately, and pollWorldInput mirrors it to the world
+    // once a frame. No sim input is consumed here.
+    if (key === 'tab') toggleControls(input);
     // v12: edge-triggered menu navigation — main.js drains these once
     // per frame, so holding an arrow key cannot scroll the menu.
     if (['arrowup', 'arrowdown', 'enter', ' ', 'escape'].includes(key)) {
@@ -126,6 +135,14 @@ export function createInput(canvas) {
   return input;
 }
 
+/** v13: flip the folded/expanded key list. Pure on the input state —
+ * the renderer reads world.showAllControls, which pollWorldInput
+ * mirrors from here once a frame. Returns the new state. */
+export function toggleControls(input) {
+  input.showAllControls = !input.showAllControls;
+  return input.showAllControls;
+}
+
 /** Movement axes from the held keys: -1, 0 or 1 on each axis. */
 export function movementAxes(input) {
   const keys = input.keys;
@@ -147,6 +164,9 @@ export function gatherHeld(input) {
  * several steps cannot repeat it.
  */
 export function pollWorldInput(input, camera, world) {
+  // v13: mirror the Tab fold state to the world (presentation only).
+  // The !! guards against hand-built test inputs without the field.
+  world.showAllControls = !!input.showAllControls;
   const { mx, my } = movementAxes(input);
   const aimX = camera.x + input.mouseX;
   const aimY = camera.y + input.mouseY;

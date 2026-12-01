@@ -15,11 +15,20 @@
 // lines, no overlap); the tutorial scene stops on the first gather hint
 // (the pilot beside the first tree, "press E to gather"); the night scene
 // still shows a real combat frame: a wolf windup/strike.
+// v13: the tutorial scene is retired (its frame is now the campfire
+// scene, which shows the folded HUD and the contextual prompt instead),
+// and the night scene is retired (its frame is now the siege scene).
+// The menu scene shows the new Quick Siege button and the title scrim;
+// the day scene shows the folded key wall and the inventory badges; the
+// campfire scene stops by the lit starter fire with the contextual
+// "[X] Stoke [C] Cook" line showing; the siege scene stops on the first
+// counterattack frame of the staged Quick Siege run.
 import { DAY_LENGTH_SECONDS, STEP } from './config.js';
-import { resetWorld, stepWorld, isNight, stormActive } from './world.js';
+import { resetWorld, stageQuickSiege, stepWorld, isNight, stormActive } from './world.js';
 import { runReplay } from './replay.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN } from './render.js';
 import { createMenuFlow } from './menu.js';
+import { TUTORIAL_HINTS } from './tutorial.js';
 
 const SAMPLE = STEP;
 
@@ -50,6 +59,37 @@ export function stageShot(name, world) {
     const record = runReplay(world, (w) => (
       w.day === 2 && !isNight(w) && w.workbenches.length > 0
     ), 560, FULL_OPTS);
+    return { screen: SCREEN_PLAY, replay: record };
+  }
+  if (name === 'campfire') {
+    // v13: the folded HUD by the starter fire — the player stands by the
+    // lit campfire (108px, inside the 170px cook range), so the folded
+    // panel shows the contextual "[X] Stoke [C] Cook" line. All tutorial
+    // hints are marked seen: this is a clean UI shot, not a teaching one.
+    const steps = Math.floor(5 / SAMPLE);
+    for (let i = 0; i < steps; i += 1) {
+      stepWorld(world, SAMPLE, { mx: 0, my: 0, gather: false, attack: false, build: null, eat: false, cook: false, eatMeal: false, aimX: world.player.x, aimY: world.player.y }, DAY_LENGTH_SECONDS);
+    }
+    if (world.tutorial) {
+      for (const hint of TUTORIAL_HINTS) world.tutorial.seen[hint.id] = true;
+      world.tutorial.active = null;
+    }
+    return { screen: SCREEN_PLAY, replay: null };
+  }
+  if (name === 'siege') {
+    // v13: the Quick Siege frame — the staged Day 3 dusk run, played by
+    // the siege pilot, stopped on the first frame the night siege is
+    // fully on: beacon lit, at least 2 wolves, and a counterattack just
+    // landed (counterFx active), so the frame shows COUNTER!, the
+    // embers, the lit beacon and the siege at once. 120s of sim time
+    // to get there; the pilot wins the run at ~35s if no counter lands
+    // first, so a timeout here means the counter condition needs
+    // loosening, not more time.
+    stageQuickSiege(world);
+    const record = runReplay(world, (w) => (
+      isNight(w) && w.beacon && w.beacon.lit && w.wolves.length >= 2
+      && w.counterFx && w.time < w.counterFx.until
+    ), 120, { mode: 'siege' });
     return { screen: SCREEN_PLAY, replay: record };
   }
   if (name === 'tutorial') {
