@@ -17,6 +17,12 @@ export function makeSeededRandom(seed) {
     return out;
   }
   nextRandom.state = state;
+  // Restore a saved stream state exactly (see save.js): a continued
+  // run draws the same future the saved run would have drawn.
+  nextRandom.setState = (s) => {
+    state = (s >>> 0) || 1;
+    nextRandom.state = state;
+  };
   return nextRandom;
 }
 

@@ -1,4 +1,4 @@
-// The screenshot scenes behind ?shot=cover|drink|sleep|night. Each one
+// The screenshot scenes behind ?shot=menu|day|tutorial|night. Each one
 // replays the genuine pilot (game/src/replay.js) from a fresh reset with
 // only legitimate gameplay inputs — walk, chop, build, cook, fight, light
 // and repair the beacon, mine ore, craft steel, and slay Ashlord — and
@@ -8,15 +8,18 @@
 // on Night 5, full victory at dawn of Day 6). No injected resources, no
 // staged wolves, no teleports: the run record (seed, steps, action log,
 // final state) is returned with the scene so it is reproducible.
-// v11: the expedition and boss scenes are retired. The drink scene shows
-// the new thirst system (the pilot mid-drink at the pond, the blue THIRST
-// bar in the HUD); the sleep scene shows sleep and morale (the pilot
-// asleep under the shelter roof, fatigue and morale in the HUD). The night
-// scene still shows a real combat frame: a wolf windup/strike.
+// v12: the drink, sleep and cover scenes are retired. The menu scene
+// shows the real title menu (New Game / Continue / How to Play /
+// Settings, Continue greyed — no save exists in a fresh browser); the day
+// scene shows the fixed HUD on Day 2 with a workbench built (six status
+// lines, no overlap); the tutorial scene stops on the first gather hint
+// (the pilot beside the first tree, "press E to gather"); the night scene
+// still shows a real combat frame: a wolf windup/strike.
 import { DAY_LENGTH_SECONDS, STEP } from './config.js';
 import { resetWorld, stepWorld, isNight, stormActive } from './world.js';
 import { runReplay } from './replay.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN } from './render.js';
+import { createMenuFlow } from './menu.js';
 
 const SAMPLE = STEP;
 
@@ -34,26 +37,28 @@ const FULL_OPTS = {
  */
 export function stageShot(name, world) {
   resetWorld(world);
-  if (name === 'drink') {
-    // v11 thirst: the pilot's first drink at the pond — thirst has dropped
-    // below 50, the pilot stands at the shore mid-channel (2s, standing
-    // still), the blue THIRST bar and the "Drinking..." state in frame.
-    // Stop on the first tick the drink channel is active with thirst
-    // below 60, so the bar visibly shows the need.
+  if (name === 'menu') {
+    // v12 title menu: the idling world behind the real menu. No save
+    // exists in a fresh browser, so Continue is honestly greyed out.
+    stageTitle(world);
+    return { screen: SCREEN_TITLE, flow: createMenuFlow(false), replay: null };
+  }
+  if (name === 'day') {
+    // v12 fixed HUD: Day 2, daylight, a workbench built — the six status
+    // lines, the equipment and skills lines, the build menu, all in
+    // frame with no overlap.
     const record = runReplay(world, (w) => (
-      w.drinking && w.drinking.active && (w.player.thirst ?? 100) < 60
+      w.day === 2 && !isNight(w) && w.workbenches.length > 0
     ), 560, FULL_OPTS);
     return { screen: SCREEN_PLAY, replay: record };
   }
-  if (name === 'sleep') {
-    // v11 sleep and morale: the pilot asleep under the shelter roof —
-    // fatigue >= 50, shelter built, 35s+ of daylight left, no wolves
-    // near. The 30s sleep shows the fatigue and morale lines in the HUD
-    // and the pilot lying still under the roof. Stop on the first tick
-    // the pilot is asleep.
+  if (name === 'tutorial') {
+    // v12 tutorial: stop on the first tick the gather hint is showing —
+    // the pilot beside the first tree, wood still 0, the hint banner at
+    // the bottom of the frame.
     const record = runReplay(world, (w) => (
-      w.player.sleeping === true
-    ), 560, FULL_OPTS);
+      w.tutorial && w.tutorial.active && w.tutorial.active.id === 'gather'
+    ), 60, FULL_OPTS);
     return { screen: SCREEN_PLAY, replay: record };
   }
   if (name === 'night') {

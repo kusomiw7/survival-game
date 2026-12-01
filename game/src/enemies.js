@@ -225,7 +225,9 @@ export function stepWolf(world, wolf, dt) {
       // carries the real, reduced damage.
       damagePlayer(world, stats.damage, wolf.variant === 'ashfang'
         ? 'An Ashfang mauls you!'
-        : wolf.variant === 'elite' ? 'An elite wolf mauls you!' : 'A wolf bites you!');
+        : wolf.variant === 'elite' ? 'An elite wolf mauls you!' : 'A wolf bites you!', wolf.variant);
+      // v12: the bite snap — the defeat screen names the variant.
+      if (world.sound) world.sound.play('bite', world.time);
       // v11: a confirmed bite rolls once for bleeding (no armor 25% /
       // leather 20% / iron 15%, non-stacking, one gameplay-stream draw).
       // Spitter globs, burrower eruptions and boss strikes are not bites
@@ -381,7 +383,7 @@ export function stepProjectiles(world, dt) {
     if (!dead) {
       const player = world.player;
       if (Math.hypot(pr.x - player.x, pr.y - player.y) < PLAYER.radius + 6) {
-        damagePlayer(world, pr.damage, 'A spitter glob hits you!');
+        damagePlayer(world, pr.damage, 'A spitter glob hits you!', 'spitter');
         dead = true;
       }
     }
@@ -423,7 +425,7 @@ function stepBurrower(world, wolf, dt, distToPlayer) {
       wolf.stateTime = 0.05;
       const d = Math.hypot(player.x - wolf.emergeX, player.y - wolf.emergeY);
       if (d < BURROWER.emergenceRadius) {
-        damagePlayer(world, BURROWER.emergenceDamage, 'A burrower erupts beneath you!');
+        damagePlayer(world, BURROWER.emergenceDamage, 'A burrower erupts beneath you!', 'burrower');
       }
       world.shake = 0.8;
     }

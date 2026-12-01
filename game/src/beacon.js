@@ -272,6 +272,8 @@ export function beaconStatusLine(world) {
       : '🎯 Build a signal beacon near a bench (V)';
   }
   if (beacon.signalDone) return '🎯 Signal sent! Survive until dawn!';
-  if (beacon.lit) return `🎯 Signal ${Math.min(BEACON.signalSeconds, Math.floor(beacon.signal))}/${BEACON.signalSeconds}s · ${Math.ceil(beacon.health)}/${beacon.maxHealth} HP · ${Math.ceil(beacon.fuel)}s fuel`;
+  // v12: the lit line drops the "/max" — "120 HP" reads at a glance and
+  // fits the widened status panel without truncation.
+  if (beacon.lit) return `🎯 Signal ${Math.min(BEACON.signalSeconds, Math.floor(beacon.signal))}/${BEACON.signalSeconds}s · ${Math.ceil(beacon.health)} HP · ${Math.ceil(beacon.fuel)}s fuel`;
   return `🎯 Beacon ${Math.ceil(beacon.health)}/${beacon.maxHealth} HP — light it tonight (V)`;
 }

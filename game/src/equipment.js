@@ -47,7 +47,11 @@ export function armorReduction(world) {
  * through here. `label` is the attack's name; the log line carries the
  * real (armor-reduced) damage.
  */
-export function damagePlayer(world, amount, label) {
+export function damagePlayer(world, amount, label, cause) {
+  // v12: remember what hurt the player (category only) — the defeat
+  // screen names the cause. Starve/poison/bleed/freeze/thirst mark
+  // themselves at their own damage sites in world.js / survival.js.
+  if (world) world.lastDamageCause = cause || 'unknown';
   const player = world.player;
   const before = player.health;
   const dealt = amount * (1 - armorReduction(world));
@@ -188,5 +192,7 @@ export function equipmentStatusLine(world) {
   const armor = p.armorTier && p.armorTier !== 'none'
     ? ` · ${p.armorTier[0].toUpperCase() + p.armorTier.slice(1)} armor`
     : '';
-  return `🪓 ${axe} axe${armor} · ⛏ ${p.ore} ore · 🐺 ${p.hides} hides`;
+  // v12: the ore/hide emojis are dropped — the words fit the panel and
+  // the axe/armor emojis carry the line's identity.
+  return `🪓 ${axe} axe${armor} · ${p.ore} ore · ${p.hides} hides`;
 }

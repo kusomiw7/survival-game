@@ -125,6 +125,9 @@ export function stepTraps(world) {
       enemy.health -= TRAP.damage;
       enemy.flash = 0.2;
       world.player.trapsTriggered = (world.player.trapsTriggered || 0) + 1;
+      // v12: the trap snap — the one sound that is also a victory
+      // jingle for the base builder.
+      if (world.sound) world.sound.play('trap', world.time);
       if (world.particles) {
         const detail = world.visualDetail === undefined ? 1 : world.visualDetail;
         const random = world.rngVisual || Math.random;

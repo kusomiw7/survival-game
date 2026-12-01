@@ -2,7 +2,7 @@
 // day-night light, the HUD, and the title and game-over screens.
 import { ASHLORD, ASHSTORM, BEACON, BUILD_COST, BURROWER, COMBAT, CRAFT, DODGE, ELITE, FARM, FISHING, PLAYER, REINFORCE, REPAIR, SHELTER, SPITTER, TRAP, VIEW_HEIGHT, VIEW_WIDTH, WATCHTOWER, WORLD_HEIGHT, WORLD_WIDTH, ZONES } from './config.js';
 import { isFireLit, isFireSheltered, isTorchLit } from './build.js';
-import { darknessLevel, isNight, playerShelteredFromStorm, stormActive, stormWarningSeconds } from './world.js';
+import { darknessLevel, deathCauseText, isNight, playerShelteredFromStorm, stormActive, stormWarningSeconds } from './world.js';
 import { dodgeStatusLine, inventorySlots, playerScore, playerStatus } from './player.js';
 import { beaconStatusLine, beaconUnderAttack, isBeaconLit } from './beacon.js';
 import { fishingPrompt } from './fishing.js';
@@ -11,28 +11,206 @@ import { zoneAt, ZONE_MIRE, ZONE_RIDGE, inPoisonFog, isNearShore } from './zones
 import { bossHealthRatio } from './boss.js';
 import { equipmentStatusLine } from './equipment.js';
 import { exertionStatusLine, isTired } from './exertion.js';
-import { effectiveExertion, skillsStatusLine, survivalStatusLine } from './survival.js';
+import { effectiveExertion, fatigueMoraleLine, skillsStatusLine, survivalConditionsLine, survivalStatusLine } from './survival.js';
 import { watchtowerRevealed } from './base.js';
+import { menuButtons, volumeSliderRect, MENU_HOWTO, MENU_PAUSE, MENU_PAUSE_SETTINGS, MENU_SETTINGS, MENU_TITLE } from './menu.js';
+import { activeHint } from './tutorial.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
 export const SCREEN_OVER = 'over';
 export const SCREEN_WIN = 'win';
+export const SCREEN_PAUSE = 'pause';
 
 const GRASS_BASE = '#5d8a48';
 const GRASS_DARK = '#4c7439';
 const GRASS_LIGHT = '#6f9c55';
 
-/** The camera follows the player, clamped so it never shows past the edge. */
-export function cameraFor(world) {
+/** The camera follows the player, clamped so it never shows past the edge.
+ * v12: the settings object is optional — when the player turns screen
+ * shake off, the camera is perfectly steady even while the world shakes. */
+export function cameraFor(world, settings) {
   const player = world.player;
+  const shakeOn = !settings || settings.shake !== false;
   // Shake is derived from simulation time, never from Math.random: the same
   // game state always draws the same frame.
-  const shakeX = world.shake > 0 ? Math.sin(world.time * 47) * world.shake * 4 : 0;
-  const shakeY = world.shake > 0 ? Math.cos(world.time * 39) * world.shake * 4 : 0;
+  const shakeX = world.shake > 0 && shakeOn ? Math.sin(world.time * 47) * world.shake * 4 : 0;
+  const shakeY = world.shake > 0 && shakeOn ? Math.cos(world.time * 39) * world.shake * 4 : 0;
   return {
     x: Math.max(0, Math.min(WORLD_WIDTH - VIEW_WIDTH, player.x - VIEW_WIDTH / 2 + shakeX)),
     y: Math.max(0, Math.min(WORLD_HEIGHT - VIEW_HEIGHT, player.y - VIEW_HEIGHT / 2 + shakeY)),
+  };
+}
+
+// ---------------------------------------------------------------- v12 HUD layout
+//
+// The v11 HUD's known defect: the top-left panel crowded — its status
+// lines ran past the 300px panel edge, the pond label (drawn in world
+// space) could land on the score box, the day dial sat on top of the
+// boss bar, and the build menu's top edge crossed the status panel's
+// bottom edge. hudLayout is the single source of truth for every HUD
+// rect: drawHud draws exactly these rects, and the logic tests assert
+// pairwise non-overlap across day/night/boss/storm/fishing states, so a
+// layout regression fails a test instead of shipping a screenshot.
+
+/** Conservative text-width estimate (px) for headless layout math: bold
+ * sans averages ~0.55x the font size per glyph, emoji ~1.1x; 0.62x for
+ * text and 1.15x for emoji leaves margin over both. Real drawing uses
+ * ctx.measureText through fitLine, so the estimate only ever overstates. */
+/** Headless width estimate for one line at `px` font size, calibrated to
+ * bold sans-serif: narrow glyphs (space, ·) 0.35x, lowercase 0.52x,
+ * uppercase/digits 0.55–0.58x, emoji and wide glyphs 1.0x, variation
+ * selectors and zero-width joiners 0 (they ride on the previous glyph).
+ * Conservative for ordinary text — a line that passes this fits on the
+ * real canvas — but not so coarse that it fails lines that plainly fit.
+ * The screenshots are the final proof; this is the headless tripwire. */
+export function estimateTextWidth(text, px) {
+  let w = 0;
+  for (const ch of String(text)) {
+    const cp = ch.codePointAt(0);
+    if (cp === 0xFE0F || cp === 0x200D) continue; // variation selector / ZWJ
+    if (cp === 0x20 || cp === 0xB7) { w += px * 0.35; continue; } // space, ·
+    if (cp === 0x2014) { w += px * 0.9; continue; } // em dash
+    if (cp > 0x2000) { w += px * 1.0; continue; } // emoji, ✓, wide glyphs
+    if (cp >= 0x41 && cp <= 0x5A) { w += px * 0.58; continue; } // A–Z
+    if (cp >= 0x30 && cp <= 0x39) { w += px * 0.55; continue; } // 0–9
+    if (cp >= 0x61 && cp <= 0x7A) { w += px * 0.52; continue; } // a–z
+    w += px * 0.45; // punctuation and the rest
+  }
+  return w;
+}
+
+/** Truncate a line with '…' until it fits maxWidth. Uses ctx.measureText
+ * when the context has it (browser/Playwright); a headless caller passes
+ * a fake ctx and the estimate above applies. Never returns an empty
+ * string for a non-empty input. */
+export function fitLine(ctx, text, maxWidth) {
+  const measure = (t) => {
+    if (ctx && typeof ctx.measureText === 'function') return ctx.measureText(t).width;
+    return estimateTextWidth(t, 13);
+  };
+  if (measure(text) <= maxWidth) return text;
+  let cut = text.length;
+  while (cut > 1 && measure(`${text.slice(0, cut)}…`) > maxWidth) cut -= 1;
+  return `${text.slice(0, cut)}…`;
+}
+
+/** Every HUD rect at 1280x720, derived from the live world so the test can
+ * assert the exact frame the player sees: panel, bars, status lines, dial
+ * (shifted right while the boss bar is up), score box, banners that are
+ * actually showing, build menu, inventory bar and log. Text rects use
+ * their estimated widths, so the overlap test is conservative. */
+export function hudLayout(world) {
+  const player = world.player;
+  const night = isNight(world);
+  const bossActive = !!world.boss;
+  const dialX = bossActive ? 980 : VIEW_WIDTH / 2;
+  const rects = {
+    panel: { x: 12, y: 12, w: 320, h: 280 },
+    // Title + day/night subtitle share one line (baseline 38): one rect
+    // covers both, from the panel edge to the end of the subtitle.
+    dayText: { x: 26, y: 38 - 20, w: 82 + estimateTextWidth(night ? '🌙 NIGHT — wolves hunt' : '☀️ DAYTIME — gather!', 16), h: 23 },
+    bars: [
+      { x: 26, y: 50, w: 292, h: 16 },
+      { x: 26, y: 74, w: 292, h: 16 },
+      { x: 26, y: 98, w: 292, h: 14 },
+      { x: 26, y: 122, w: 292, h: 14 },
+      { x: 26, y: 146, w: 292, h: 14 },
+    ],
+    // Six status lines, 18px pitch, baselines 190–280: the last bar ends
+    // at y=160 and the first line's glyphs start at 177, so the lines
+    // never sit on a bar; the last line's glyphs end at 283, inside the
+    // 292px panel bottom. (The first draft used 172 and overlapped the
+    // EXERT bar by a pixel — the layout test caught it.)
+    statusLines: [190, 208, 226, 244, 262, 280].map((y) => ({ x: 26, y: y - 13, w: 292, h: 16 })),
+    dial: { x: dialX - 24, y: 34 - 24, w: 48, h: 48 },
+    clockText: { x: dialX - 20, y: 77 - 13, w: 40, h: 16 },
+    scorePanel: { x: VIEW_WIDTH - 212, y: 12, w: 200, h: 52 },
+    statusText: { x: VIEW_WIDTH / 2 - 300, y: 100 - 15, w: 600, h: 18 },
+    buildMenu: { x: 12, y: 300, w: 268, h: 412 },
+    inventory: null,
+    log: null,
+    bossBar: null,
+    siegeBanner: null,
+    nightBanner: null,
+    stormWarnBanner: null,
+    stormBanner: null,
+    stormText: null,
+    zoneText: null,
+    dayBanner: null,
+    tutorialHint: null,
+  };
+  // Inventory bar, bottom strip, right of the build menu: 11 slots at
+  // 92px centred would start at x=126 and sit on the build menu (the
+  // v11 defect — the Wood slot hid behind the menu panel). At 86px a
+  // slot, parked 16px right of the menu, the bar clears it by 16px.
+  const slots = inventorySlots(world);
+  const invX = 12 + 268 + 16;
+  const barWidth = slots.length * 86 + 16;
+  rects.inventory = { x: invX, y: VIEW_HEIGHT - 64, w: barWidth, h: 52 };
+  // Log, bottom right — moved up to end at y=590 so its lines never sit
+  // on the inventory bar (v11 had two of the four lines on the bar).
+  rects.log = { x: VIEW_WIDTH - 16 - 420, y: VIEW_HEIGHT - 184 - 13, w: 420, h: 70 };
+  if (bossActive) rects.bossBar = { x: VIEW_WIDTH / 2 - 260, y: 44, w: 520, h: 30 };
+  const siegeWarning = world.time < (world.siegeWarnUntil || 0);
+  if (siegeWarning) rects.siegeBanner = { x: VIEW_WIDTH / 2 - 230, y: 112, w: 460, h: 30 };
+  if (!siegeWarning && night && world.wolves.length > 0) {
+    rects.nightBanner = { x: VIEW_WIDTH / 2 - 190, y: 112, w: 380, h: 30 };
+  }
+  const warnIn = stormWarningSeconds(world);
+  if (warnIn !== null) rects.stormWarnBanner = { x: VIEW_WIDTH / 2 - 210, y: 112, w: 420, h: 30 };
+  if (stormActive(world)) {
+    rects.stormBanner = { x: VIEW_WIDTH / 2 - 190, y: 146, w: 380, h: 30 };
+    rects.stormText = { x: VIEW_WIDTH / 2 - 300, y: 192 - 14, w: 600, h: 17 };
+  }
+  if (inPoisonFog(player.x, player.y) || zoneAt(player.x, player.y) === ZONE_RIDGE) {
+    rects.zoneText = { x: VIEW_WIDTH / 2 - 300, y: 212 - 14, w: 600, h: 17 };
+  }
+  if (world.dayBanner && world.time < world.dayBanner.until) {
+    rects.dayBanner = { x: VIEW_WIDTH / 2 - 200, y: 250, w: 400, h: 60 };
+  }
+  if (activeHint(world)) {
+    rects.tutorialHint = { x: VIEW_WIDTH / 2 - 320, y: VIEW_HEIGHT - 120, w: 640, h: 34 };
+  }
+  return rects;
+}
+
+/** The pond label's screen rect: centered under the pond, but clamped so
+ * it can never sit on the score box (top-right) or run off the frame —
+ * the v11 defect. The y clamp (≥84) keeps it below the score panel
+ * (which ends at y=64); the x clamp keeps it clear of both side panels.
+ * Pure, so the tests can drive it with any camera. */
+export function pondLabelRect(world, camera) {
+  const pond = world.pond;
+  const x = pond.x - camera.x;
+  const y = pond.y - camera.y;
+  const stock = pond.fishStock || 0;
+  const text = stock > 0 ? `POND — 🐟 ${stock} fish (Q to fish)` : 'POND — fished out, restocks at dawn';
+  const w = estimateTextWidth(text, 15);
+  const cx = Math.min(Math.max(x, 180), 1100);
+  const cy = Math.min(Math.max(y + pond.ry + 20, 84), VIEW_HEIGHT - 20);
+  return { x: Math.max(8, Math.min(cx - w / 2, VIEW_WIDTH - w - 8)), y: cy - 15, w, h: 18, cx, cy, text };
+}
+
+/** The run's numbers for the victory and defeat screens: days, score,
+ * gathering, wolves, building, and — on a defeat — what killed the
+ * player, in plain words. */
+export function runStats(world) {
+  const p = world.player;
+  return {
+    day: world.day,
+    daysSurvived: p.daysSurvived || 0,
+    score: playerScore(world),
+    wolvesSlain: p.wolvesSlain || 0,
+    woodGathered: p.woodGathered || 0,
+    stoneGathered: p.stoneGathered || 0,
+    berriesGathered: p.berriesGathered || 0,
+    builtCount: p.builtCount || 0,
+    trapsTriggered: p.trapsTriggered || 0,
+    drinksTaken: p.drinksTaken || 0,
+    sleepsTaken: p.sleepsTaken || 0,
+    deathCause: world.deathCause || null,
+    deathCauseText: world.deathCause ? deathCauseText(world.deathCause) : null,
   };
 }
 
@@ -238,7 +416,10 @@ function drawPond(ctx, world, camera) {
   ctx.fillStyle = '#dcefff';
   ctx.font = 'bold 15px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(stock > 0 ? `POND — 🐟 ${stock} fish (Q to fish)` : 'POND — fished out, restocks at dawn', x, y + ry + 20);
+  // v12: the label rect is clamped by pondLabelRect — it can never sit
+  // on the score box or run off the frame.
+  const label = pondLabelRect(world, camera);
+  ctx.fillText(label.text, label.cx, label.cy);
 }
 
 /** The fishing cast progress: a bar over the player while a cast runs. */
@@ -1256,45 +1437,43 @@ function drawNightLight(ctx, world, camera) {
 export function drawHud(ctx, world, screen) {
   const player = world.player;
   const night = isNight(world);
+  const layout = hudLayout(world);
   ctx.save();
-  // Top-left panel: day, clock, health, hunger, thirst, warmth,
-  // exertion, dodge. v11 grows the panel (160 -> 240) for the two new
-  // bars and the survival + skills lines.
-  drawPanel(ctx, 12, 12, 300, 240);
+  // Top-left panel (v12: 320 wide, 280 tall, six status lines at 18px
+  // pitch — every line is fitLine-truncated to 292px, so no line can
+  // run past the panel edge or crowd the next one).
+  const L = layout;
+  drawPanel(ctx, L.panel.x, L.panel.y, L.panel.w, L.panel.h);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 20px sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText(`DAY ${world.day}`, 26, 38);
   ctx.font = '16px sans-serif';
   ctx.fillText(night ? '🌙 NIGHT — wolves hunt' : '☀️ DAYTIME — gather!', 108, 38);
-  drawBar(ctx, 26, 50, 272, 16, player.health / PLAYER.maxHealth, '#e74c3c', '❤ HP');
-  drawBar(ctx, 26, 74, 272, 16, player.hunger / PLAYER.maxHunger, '#f39c12', '🍖 FOOD');
-  drawBar(ctx, 26, 98, 272, 14, (player.thirst ?? 100) / 100, '#4aa3df', '💧 THIRST');
-  drawBar(ctx, 26, 122, 272, 14, (player.warmth ?? 100) / 100, '#ff7a1a', '🔥 WARMTH');
-  drawBar(ctx, 26, 146, 272, 14, effectiveExertion(world) / 100, isTired(world) ? '#e74c3c' : '#7db8ff', '⚡ EXERT');
-  // Objective line: the Beacon of Dawn, always one line under the bars.
-  ctx.fillStyle = '#ffe66d';
+  drawBar(ctx, 26, 50, 292, 16, player.health / PLAYER.maxHealth, '#e74c3c', '❤ HP');
+  drawBar(ctx, 26, 74, 292, 16, player.hunger / PLAYER.maxHunger, '#f39c12', '🍖 FOOD');
+  drawBar(ctx, 26, 98, 292, 14, (player.thirst ?? 100) / 100, '#4aa3df', '💧 THIRST');
+  drawBar(ctx, 26, 122, 292, 14, (player.warmth ?? 100) / 100, '#ff7a1a', '🔥 WARMTH');
+  drawBar(ctx, 26, 146, 292, 14, effectiveExertion(world) / 100, isTired(world) ? '#e74c3c' : '#7db8ff', '⚡ EXERT');
+  // Six status lines, one fact each: beacon, equipment, dodge,
+  // conditions (or Healthy), fatigue/morale, skills.
+  const statusLines = [
+    ['#ffe66d', beaconStatusLine(world)],
+    ['#d8b25a', equipmentStatusLine(world)],
+    ['#7db8ff', dodgeStatusLine(world)],
+    ['#ffb3b3', survivalConditionsLine(world)],
+    ['#ffb3b3', fatigueMoraleLine(world)],
+    ['#9dff8a', skillsStatusLine(world)],
+  ];
   ctx.font = 'bold 13px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(beaconStatusLine(world), 26, 164);
-  // Equipment line: axe tier, armor, ore, hides.
-  ctx.fillStyle = '#d8b25a';
-  ctx.font = 'bold 13px sans-serif';
-  ctx.fillText(equipmentStatusLine(world), 26, 180);
-  // Dodge line: ready, cooling down, or unaffordable — under the objective.
-  ctx.fillStyle = '#7db8ff';
-  ctx.font = 'bold 13px sans-serif';
-  ctx.fillText(dodgeStatusLine(world), 26, 196);
-  // Survival line: bleeding / sickness / sleep / fatigue / morale.
-  ctx.fillStyle = '#ffb3b3';
-  ctx.font = 'bold 13px sans-serif';
-  ctx.fillText(survivalStatusLine(world), 26, 212);
-  // Skills line: Woodcutting / Fishing / Combat levels.
-  ctx.fillStyle = '#9dff8a';
-  ctx.font = 'bold 13px sans-serif';
-  ctx.fillText(skillsStatusLine(world), 26, 228);
-  // Day progress dial, top centre.
-  const dialX = VIEW_WIDTH / 2;
+  statusLines.forEach(([colour, text], i) => {
+    ctx.fillStyle = colour;
+    ctx.fillText(fitLine(ctx, text, 292), 26, 190 + i * 18);
+  });
+  // Day progress dial, top centre — shifted to x=980 while the boss bar
+  // is up, so the dial never sits on Ashlord's HP bar.
+  const dialX = L.dial.x + L.dial.w / 2;
   ctx.fillStyle = 'rgba(0,0,0,0.55)';
   ctx.beginPath();
   ctx.arc(dialX, 34, 24, 0, Math.PI * 2);
@@ -1354,62 +1533,74 @@ export function drawHud(ctx, world, screen) {
     ctx.textAlign = 'center';
     ctx.fillText('FROST RIDGE — cold: hunger drains 1.5x', VIEW_WIDTH / 2, 212);
   }
-  // Inventory bar, bottom centre.
+  // Inventory bar, bottom strip, right of the build menu (see hudLayout:
+  // 86px slots, parked 16px right of the menu — the centred 92px bar
+  // sat on the menu and hid the Wood slot behind it in v11).
   const slots = inventorySlots(world);
-  const slotWidth = 92;
+  const slotWidth = 86;
   const barWidth = slots.length * slotWidth + 16;
-  const barX = (VIEW_WIDTH - barWidth) / 2;
+  const barX = 12 + 268 + 16;
   const barY = VIEW_HEIGHT - 64;
   drawPanel(ctx, barX, barY, barWidth, 52);
   slots.forEach((slot, i) => {
     const x = barX + 8 + i * slotWidth;
     ctx.fillStyle = slot.colour;
     ctx.beginPath();
-    ctx.arc(x + 16, barY + 26, 11, 0, Math.PI * 2);
+    ctx.arc(x + 14, barY + 26, 10, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#fff';
-    ctx.font = 'bold 15px sans-serif';
+    ctx.font = 'bold 14px sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(slot.label, x + 32, barY + 22);
-    ctx.font = 'bold 17px sans-serif';
-    ctx.fillText(`× ${slot.count}`, x + 32, barY + 42);
+    ctx.fillText(slot.label, x + 28, barY + 22);
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText(`× ${slot.count}`, x + 28, barY + 42);
   });
-  // Build menu, bottom left.
-  drawPanel(ctx, 12, VIEW_HEIGHT - 480, 268, 468);
+  // Build menu, bottom left. v12: it starts at y=300 — below the taller
+  // 280px status panel (the old y=240 crossed the panel's bottom edge) —
+  // and every line is shortened to fit the 268px panel plus a fitLine
+  // backstop, so no instruction runs past the panel edge. The full
+  // costs live in How to Play.
+  drawPanel(ctx, 12, 300, 268, 412);
   ctx.fillStyle = '#ffd166';
   ctx.font = 'bold 14px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('BUILD  (stand near, press key)', 24, VIEW_HEIGHT - 458);
+  ctx.fillText('BUILD  (stand near, press key)', 24, 320);
   ctx.fillStyle = '#fff';
   ctx.font = '13px sans-serif';
-  ctx.fillText(`[1] Campfire — ${BUILD_COST.campfire.wood} wood ${BUILD_COST.campfire.stone} stone`, 24, VIEW_HEIGHT - 438);
-  ctx.fillText(`[2] Wall — ${BUILD_COST.wall.wood} wood`, 24, VIEW_HEIGHT - 418);
-  ctx.fillText(`[3] Workbench — ${BUILD_COST.workbench.wood} wood ${BUILD_COST.workbench.stone} stone`, 24, VIEW_HEIGHT - 398);
-  ctx.fillText('[4] Craft torch (at bench)   [5] Plant torch', 24, VIEW_HEIGHT - 378);
-  ctx.fillText('[C] Cook meal (2 berries, at fire)   [G] Eat meal', 24, VIEW_HEIGHT - 358);
-  ctx.fillText(`[X] Stoke fire (${CRAFT.refuelWoodCost} wood, +${CRAFT.refuelSeconds}s)`, 24, VIEW_HEIGHT - 338);
-  ctx.fillText(`[Z] Reinforce wall (${REINFORCE.stoneCost} stone → ${REINFORCE.health} HP)`, 24, VIEW_HEIGHT - 318);
-  ctx.fillText(`[B] Storm shelter (${SHELTER.woodCost} wood ${SHELTER.stoneCost} stone)`, 24, VIEW_HEIGHT - 298);
-  ctx.fillText(`[V] Beacon — build / light / stoke (Day ${BEACON.unlockDay}+)`, 24, VIEW_HEIGHT - 278);
-  ctx.fillText(`[H] Repair beacon (${REPAIR.woodCost} wood → +${REPAIR.heal} HP)`, 24, VIEW_HEIGHT - 258);
-  ctx.fillText('[J] Rod (4w+2s, at bench)   [Q] Fish at shore (3s)', 24, VIEW_HEIGHT - 238);
-  ctx.fillText('[K] Cook fish meal (1 fish 1 wood, at fire)', 24, VIEW_HEIGHT - 218);
-  ctx.fillText('[6] Bench up   [7] Axe   [8] Armor (at bench)', 24, VIEW_HEIGHT - 198);
-  ctx.fillText('[9] Watchtower (6w+4s, max 2)', 24, VIEW_HEIGHT - 178);
-  ctx.fillText('[0] Trap (4w+2s, max 3; rearm 1w)', 24, VIEW_HEIGHT - 158);
-  ctx.fillText('[U] Farm (4w+2s, plant/harvest, max 2)', 24, VIEW_HEIGHT - 138);
-  ctx.fillText('[T] Drink at pond (2s)   [N] Sleep at shelter (30s)', 24, VIEW_HEIGHT - 118);
-  ctx.fillText('[I] Bandage   [M] Medicine (craft at bench / use)', 24, VIEW_HEIGHT - 98);
-  ctx.fillText('[L] Warehouse (6w+4s)   [Y] Deposit   [P] Withdraw', 24, VIEW_HEIGHT - 78);
-  ctx.fillText('[E] Gather / attack   [F] Eat berries', 24, VIEW_HEIGHT - 58);
-  ctx.fillText(`[Space] Dodge — ${DODGE.distance}px, ${DODGE.hungerCost} hunger`, 24, VIEW_HEIGHT - 38);
+  const buildLines = [
+    `[1] Campfire — ${BUILD_COST.campfire.wood} wood ${BUILD_COST.campfire.stone} stone`,
+    `[2] Wall — ${BUILD_COST.wall.wood} wood`,
+    `[3] Workbench — ${BUILD_COST.workbench.wood} wood ${BUILD_COST.workbench.stone} stone`,
+    '[4] Craft torch   [5] Plant torch',
+    '[C] Cook meal   [G] Eat meal',
+    `[X] Stoke fire (${CRAFT.refuelWoodCost} wood, +${CRAFT.refuelSeconds}s)`,
+    `[Z] Reinforce wall (${REINFORCE.stoneCost} stone)`,
+    `[B] Storm shelter (${SHELTER.woodCost} wood ${SHELTER.stoneCost} stone)`,
+    '[V] Beacon — build / light / stoke',
+    `[H] Repair beacon (${REPAIR.woodCost} wood → +${REPAIR.heal} HP)`,
+    '[J] Rod (4w+2s)   [Q] Fish at shore (3s)',
+    '[K] Cook fish meal (1 fish 1 wood)',
+    '[6] Bench up   [7] Axe   [8] Armor',
+    '[9] Watchtower (6w+4s, max 2)',
+    '[0] Trap (4w+2s, max 3; rearm 1w)',
+    '[U] Farm (4w+2s, max 2)',
+    '[T] Drink (2s)   [N] Sleep (30s)',
+    '[I] Bandage   [M] Medicine',
+    '[L] Warehouse (6w+4s)',
+    '[Y] Deposit   [P] Withdraw',
+    '[E] Gather / attack   [F] Eat berries',
+    `[Space] Dodge — ${DODGE.distance}px, ${DODGE.hungerCost} hunger`,
+  ];
+  buildLines.forEach((line, i) => {
+    ctx.fillText(fitLine(ctx, line, 244), 24, 336 + i * 17);
+  });
   // Log, bottom right.
   ctx.textAlign = 'right';
   ctx.font = '13px sans-serif';
   world.log.forEach((line, i) => {
     ctx.globalAlpha = 1 - i * 0.22;
     ctx.fillStyle = '#fff';
-    ctx.fillText(line, VIEW_WIDTH - 16, VIEW_HEIGHT - 84 + i * 18);
+    ctx.fillText(fitLine(ctx, line, 420), VIEW_WIDTH - 16, VIEW_HEIGHT - 184 + i * 18);
   });
   ctx.globalAlpha = 1;
   // Boss bar (v10): when Ashlord is active, a wide HP bar sits at the top
@@ -1468,6 +1659,34 @@ export function drawHud(ctx, world, screen) {
     ctx.font = 'bold 16px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('⚠ ASHSTORM — cold rain! ⚠', VIEW_WIDTH / 2, 167);
+  }
+  // v12: the day-transition banner — a big DAY N that fades over 3s —
+  // and the tutorial hint, when one is showing. Both sit where no HUD
+  // element lives (see hudLayout), so they never cover a bar or a line.
+  if (world.dayBanner && world.time < world.dayBanner.until) {
+    const alpha = Math.min(1, (world.dayBanner.until - world.time) / 1.5);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#ffe66d';
+    ctx.font = 'bold 44px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`DAY ${world.dayBanner.day}`, VIEW_WIDTH / 2, 300);
+    ctx.globalAlpha = 1;
+  }
+  const hint = activeHint(world);
+  if (hint) {
+    const hx = VIEW_WIDTH / 2 - 320;
+    const hy = VIEW_HEIGHT - 120;
+    ctx.fillStyle = 'rgba(10, 20, 10, 0.82)';
+    ctx.beginPath();
+    ctx.roundRect(hx, hy, 640, 34, 8);
+    ctx.fill();
+    ctx.strokeStyle = '#9dff8a';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#e8f5d6';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(fitLine(ctx, `💡 ${hint}`, 620), VIEW_WIDTH / 2, hy + 22);
   }
   ctx.restore();
 }
@@ -1577,7 +1796,9 @@ export function drawVictory(ctx, world) {
   ctx.restore();
 }
 
-/** Game-over screen with the run's numbers. */
+/** Game-over screen with the run's numbers. v12: the cause of death in
+ * plain words, a second stats line, and the Esc-to-menu hint — a defeat
+ * screen, not a dead end. */
 export function drawGameOver(ctx, world) {
   ctx.save();
   ctx.fillStyle = 'rgba(20, 4, 4, 0.72)';
@@ -1585,14 +1806,126 @@ export function drawGameOver(ctx, world) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ff6b6b';
   ctx.font = 'bold 64px Georgia, serif';
-  ctx.fillText('THE WILD TOOK YOU', VIEW_WIDTH / 2, 240);
+  ctx.fillText('THE WILD TOOK YOU', VIEW_WIDTH / 2, 220);
+  const stats = runStats(world);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 24px sans-serif';
-  ctx.fillText(`You survived ${world.day - 1} night${world.day - 1 === 1 ? '' : 's'} on Day ${world.day}`, VIEW_WIDTH / 2, 300);
+  if (stats.deathCauseText) {
+    ctx.fillText(stats.deathCauseText, VIEW_WIDTH / 2, 280);
+  }
+  ctx.fillText(`You survived ${world.day - 1} night${world.day - 1 === 1 ? '' : 's'} on Day ${world.day}`, VIEW_WIDTH / 2, 320);
   ctx.font = '18px sans-serif';
-  ctx.fillText(`Score ${playerScore(world)}  ·  Wood ${world.player.woodGathered}  ·  Stone ${world.player.stoneGathered}  ·  Berries ${world.player.berriesGathered}  ·  Wolves driven off ${world.player.wolvesSlain}  ·  Built ${world.player.builtCount}`, VIEW_WIDTH / 2, 344);
+  ctx.fillText(`Score ${stats.score}  ·  Wood ${stats.woodGathered}  ·  Stone ${stats.stoneGathered}  ·  Berries ${stats.berriesGathered}  ·  Wolves driven off ${stats.wolvesSlain}  ·  Built ${stats.builtCount}`, VIEW_WIDTH / 2, 360);
+  ctx.fillText(`Traps sprung ${stats.trapsTriggered}  ·  Drinks ${stats.drinksTaken}  ·  Sleeps ${stats.sleepsTaken}`, VIEW_WIDTH / 2, 392);
   ctx.fillStyle = '#ffe66d';
   ctx.font = 'bold 22px sans-serif';
-  ctx.fillText('Press R to try again', VIEW_WIDTH / 2, 410);
+  ctx.fillText('Press R to try again — or Esc for the menu', VIEW_WIDTH / 2, 452);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- v12 menus
+
+/** One menu button: selected gets the gold outline, disabled gets grey. */
+function drawMenuButton(ctx, b, selected, labelOverride) {
+  ctx.fillStyle = b.enabled
+    ? (selected ? 'rgba(255, 230, 109, 0.25)' : 'rgba(10, 14, 20, 0.62)')
+    : 'rgba(10, 14, 20, 0.35)';
+  ctx.beginPath();
+  ctx.roundRect(b.x, b.y, b.w, b.h, 8);
+  ctx.fill();
+  ctx.strokeStyle = selected ? '#ffe66d' : 'rgba(255,255,255,0.25)';
+  ctx.lineWidth = selected ? 2 : 1;
+  ctx.stroke();
+  ctx.fillStyle = b.enabled ? '#fff' : '#888';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(labelOverride || b.label, b.x + b.w / 2, b.y + b.h / 2 + 6);
+}
+
+/** The menu screens (title / how-to / settings / pause): one function,
+ * driven by the flow's screen. Buttons come from menuButtons, so what
+ * the player sees is exactly what hit-testing and keyboard nav use. */
+export function drawMenu(ctx, flow, settings) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(8, 12, 8, 0.55)';
+  ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
+  ctx.textAlign = 'center';
+  const buttons = menuButtons(flow);
+  const drawButtons = (overrides) => {
+    buttons.forEach((b, i) => drawMenuButton(ctx, b, i === flow.selected, overrides ? overrides[b.id] : null));
+  };
+  if (flow.screen === MENU_TITLE) {
+    ctx.fillStyle = '#ffe66d';
+    ctx.font = 'bold 84px Georgia, serif';
+    ctx.fillText('EMBERWILD', VIEW_WIDTH / 2, 200);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText('Gather by day. Survive the night.', VIEW_WIDTH / 2, 248);
+    ctx.font = '17px sans-serif';
+    ctx.fillStyle = '#e8f5d6';
+    ctx.fillText('Chop wood · Mine stone · Pick berries · Build a campfire · Drive off the wolves', VIEW_WIDTH / 2, 282);
+    drawButtons();
+    ctx.font = '14px sans-serif';
+    ctx.fillStyle = '#cfe3c0';
+    ctx.fillText('An original survival game — no network, no borrowed art, all drawn in code.', VIEW_WIDTH / 2, 620);
+  } else if (flow.screen === MENU_HOWTO) {
+    ctx.fillStyle = '#ffe66d';
+    ctx.font = 'bold 48px Georgia, serif';
+    ctx.fillText('HOW TO PLAY', VIEW_WIDTH / 2, 150);
+    ctx.fillStyle = '#fff';
+    ctx.font = '16px sans-serif';
+    const lines = [
+      'WASD / arrows — move · Mouse / E — gather & fight · Space — dodge (95px, 2 hunger)',
+      '1 campfire · 2 wall · 3 workbench · 5 plant torch · 4 craft torch at a bench',
+      'C cook meal (2 berries, at a lit fire) · G eat meal · F eat berries · X stoke fire',
+      'Z reinforce wall · B storm shelter · V beacon (unlocks Day 3) · H repair beacon',
+      'J craft fishing rod · Q fish at the pond shore (3s) · K cook fish meal (at a lit fire)',
+      '6 bench up · 7 axe · 8 armor · 9 watchtower · 0 trap · U farm',
+      'T drink at the pond (2s) · N sleep under a shelter roof (30s)',
+      'I bandage (stops bleeding) · M medicine (cures sickness) · L warehouse · Y deposit · P withdraw',
+      'Goal: light the beacon at night and hold the signal 25s — or slay Ashlord on Night 5.',
+      'Wolves hunt at night. Firelight keeps you warm; the Mire poisons, the Ridge freezes.',
+    ];
+    lines.forEach((line, i) => {
+      ctx.fillText(line, VIEW_WIDTH / 2, 200 + i * 26);
+    });
+    drawButtons();
+  } else if (flow.screen === MENU_SETTINGS || flow.screen === MENU_PAUSE_SETTINGS) {
+    ctx.fillStyle = '#ffe66d';
+    ctx.font = 'bold 48px Georgia, serif';
+    ctx.fillText('SETTINGS', VIEW_WIDTH / 2, 230);
+    // The volume slider sits under the Volume button (see menu.js).
+    const rect = volumeSliderRect(flow);
+    if (rect) {
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.beginPath();
+      ctx.roundRect(rect.x, rect.y, rect.w, rect.h, 6);
+      ctx.fill();
+      ctx.fillStyle = '#ffe66d';
+      ctx.beginPath();
+      ctx.roundRect(rect.x, rect.y, Math.max(4, rect.w * settings.volume), rect.h, 6);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = '14px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`${Math.round(settings.volume * 100)}%`, rect.x + rect.w + 10, rect.y + 14);
+    }
+    drawButtons({
+      mute: settings.muted ? 'Mute — ON' : 'Mute — off',
+      shake: settings.shake ? 'Screen shake — on' : 'Screen shake — OFF',
+    });
+    ctx.fillStyle = '#cfe3c0';
+    ctx.font = '14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Settings save automatically and apply to the next run too.', VIEW_WIDTH / 2, 620);
+  } else if (flow.screen === MENU_PAUSE) {
+    ctx.fillStyle = '#ffe66d';
+    ctx.font = 'bold 64px Georgia, serif';
+    ctx.fillText('PAUSED', VIEW_WIDTH / 2, 210);
+    ctx.fillStyle = '#fff';
+    ctx.font = '18px sans-serif';
+    ctx.fillText('The wild waits. Take your time.', VIEW_WIDTH / 2, 252);
+    drawButtons();
+  }
   ctx.restore();
 }

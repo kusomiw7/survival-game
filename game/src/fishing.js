@@ -106,6 +106,8 @@ export function stepFishing(world, dt, input) {
       player.fish += 1;
       // v11: a completed catch is a meaningful action — 3 Fishing XP.
       awardFishingXp(world);
+      // v12: the catch plip.
+      if (world.sound) world.sound.play('pickup', world.time);
       world.floaters.push({ x: player.x, y: player.y - 28, text: '+1 Fish', colour: '#5a9bc4', life: 1.1 });
       // Ripples are visual only: the visual stream supplies every draw, so
       // the splash can never steer the simulation or the gameplay hash.

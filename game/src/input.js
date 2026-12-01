@@ -43,10 +43,20 @@ export function createInput(canvas) {
     restartRequest: false,
     startRequest: false,
     craftRequest: false,
+    // v12: Escape pauses the game (and goes back / resumes in menus).
+    escapeRequest: false,
+    // v12: edge-triggered menu navigation keys, drained by main.js.
+    menuKeys: [],
+    // v12: any-key edge (for dismissing tutorial hints) — set on every
+    // non-repeat keydown, drained by main.js once per frame.
+    anyKeyPressed: false,
   };
 
   function keyName(event) {
-    return event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    // v12: lowercase EVERY key, not just single characters — 'ArrowRight'
+    // was stored as-is while movementAxes checks 'arrowright', so the
+    // arrow keys silently never moved the player (a v11 bug).
+    return event.key.toLowerCase();
   }
 
   window.addEventListener('keydown', (event) => {
@@ -54,6 +64,8 @@ export function createInput(canvas) {
     if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) event.preventDefault();
     if (event.repeat) return;
     input.keys.add(key);
+    // v12: any-key edge for tutorial dismiss.
+    input.anyKeyPressed = true;
     if (key === '1') input.buildRequest = BUILD_KEY_CAMP;
     else if (key === '2') input.buildRequest = BUILD_KEY_WALL;
     else if (key === '3') input.buildRequest = BUILD_KEY_BENCH;
@@ -85,7 +97,13 @@ export function createInput(canvas) {
     else if (key === 'y') input.depositRequest = true;
     else if (key === 'p') input.withdrawRequest = true;
     else if (key === 'r') input.restartRequest = true;
-    else if (key === 'Enter') input.startRequest = true;
+    else if (key === 'enter') input.startRequest = true;
+    else if (key === 'escape') input.escapeRequest = true;
+    // v12: edge-triggered menu navigation — main.js drains these once
+    // per frame, so holding an arrow key cannot scroll the menu.
+    if (['arrowup', 'arrowdown', 'enter', ' ', 'escape'].includes(key)) {
+      input.menuKeys.push(key === ' ' ? ' ' : key);
+    }
   });
   window.addEventListener('keyup', (event) => {
     input.keys.delete(keyName(event));
@@ -200,7 +218,27 @@ export function consumeOneShots(input) {
   input.buildWarehouseRequest = false;
   input.depositRequest = false;
   input.withdrawRequest = false;
+  input.escapeRequest = false;
   input.clicked = false;
+}
+
+/** True once when the player presses Escape. */
+export function escapePressed(input) {
+  const pressed = input.escapeRequest;
+  input.escapeRequest = false;
+  return pressed;
+}
+
+/** Drain the queued menu navigation keys (edge-triggered, in order). */
+export function consumeMenuKeys(input) {
+  return input.menuKeys.splice(0, input.menuKeys.length);
+}
+
+/** True once if any key was pressed since the last call (edge-triggered). */
+export function consumeAnyKey(input) {
+  const pressed = input.anyKeyPressed;
+  input.anyKeyPressed = false;
+  return pressed;
 }
 
 /** True once when the player presses Enter or clicks to start. */

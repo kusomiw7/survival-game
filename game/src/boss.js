@@ -227,7 +227,7 @@ export function stepBoss(world, dt) {
         boss.stateTime = 0.12;
         const d = dist(boss.slamX, boss.slamY, player.x, player.y);
         if (d < ASHLORD.slamRadius) {
-          damagePlayer(world, ASHLORD.slamDamage, 'Ashlord\'s ground slam crushes you! (-16 HP)');
+          damagePlayer(world, ASHLORD.slamDamage, 'Ashlord\'s ground slam crushes you! (-16 HP)', 'boss');
         }
         world.shake = 1.0;
         if (world.particles) {
@@ -253,7 +253,7 @@ export function stepBoss(world, dt) {
     if (!boss.attackHitDone && dist(boss.x, boss.y, player.x, player.y) < ASHLORD.attackRange + 6) {
       boss.attackHitDone = true;
       boss.attackCooldown = 1.2;
-      damagePlayer(world, ASHLORD.heavyDamage, 'Ashlord\'s heavy strike mauls you! (-22 HP)');
+      damagePlayer(world, ASHLORD.heavyDamage, 'Ashlord\'s heavy strike mauls you! (-22 HP)', 'boss');
     }
     if (boss.stateTime <= 0) {
       boss.state = 'recovery';

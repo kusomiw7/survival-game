@@ -143,6 +143,8 @@ export function startDodge(world, input) {
     p.attackTimer = 0;
     p.attackTarget = null;
   }
+  // v12: the dodge whoosh — fires once, on a successful dodge.
+  if (world.sound) world.sound.play('dodge', world.time);
   return true;
 }
 
@@ -298,6 +300,8 @@ function resolveSwing(world) {
     }
   }
   world.shake = 0.5;
+  // v12: the axe-thud — only on a real hit (whiffs return early above).
+  if (world.sound) world.sound.play('hit', world.time);
   if (counter && world.log) {
     world.log.unshift('Counterattack! (+50% damage)');
     if (world.log.length > 4) world.log.length = 4;
@@ -414,5 +418,11 @@ function gatherHit(world, input) {
         : 'Bush picked clean — berries regrow.');
       if (world.log.length > 4) world.log.length = 4;
     }
+  }
+  // v12: one sound per gather hit — the axe knock on wood/stone/ore, a
+  // soft rustle on bushes and herbs. Fires on every hit, not only when
+  // the node empties, so the feedback lands with the swing.
+  if (world.sound) {
+    world.sound.play(best.kind === 'tree' || best.kind === 'rock' || best.kind === 'ore' ? 'chop' : 'gather', world.time);
   }
 }

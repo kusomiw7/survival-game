@@ -206,6 +206,8 @@ function stepDrinking(world, dt, input) {
     drinking.elapsed = 0;
     p.thirst = Math.min(THIRST.max, p.thirst + THIRST.drinkAmount);
     p.drinksTaken = (p.drinksTaken || 0) + 1;
+    // v12: the drink gulp — the reward sound for standing still 2s.
+    if (world.sound) world.sound.play('drink', world.time);
     note(world, `Drank deeply (+${THIRST.drinkAmount} thirst).`);
   }
 }
@@ -272,6 +274,9 @@ function stepSleep(world, dt) {
     p.sleepElapsed = 0;
     p.fatigue = Math.max(0, p.fatigue - SLEEP.fatigueRemoved);
     p.sleepsTaken = (p.sleepsTaken || 0) + 1;
+    // v12: the morning birdsong — a full sleep is the safest sound in
+    // the game.
+    if (world.sound) world.sound.play('sleep', world.time);
     if (startFatigue >= SLEEP.healMinStartFatigue) {
       p.health = Math.min(PLAYER.maxHealth, p.health + SLEEP.healHp);
       note(world, `You wake rested — fatigue -${SLEEP.fatigueRemoved}, HP +${SLEEP.healHp}.`);
@@ -625,6 +630,7 @@ export function stepSurvival(world, dt, input) {
     if (p.thirstZeroTicks >= THIRST.zeroDamageSeconds * 60) {
       p.thirstZeroTicks = 0;
       p.health = Math.max(0, p.health - 1);
+      world.lastDamageCause = 'thirst';
     }
   } else {
     p.thirstZeroTicks = 0;
@@ -645,6 +651,7 @@ export function stepSurvival(world, dt, input) {
   // costs 1 HP/s instead. Never multiplied, never stacked.
   if (inCold(p.x, p.y) && (p.warmth ?? WARMTH.max) <= 0 && p.health > 0) {
     p.health = Math.max(0, p.health - WARMTH.freezeDamagePerSecond * dt);
+    world.lastDamageCause = 'freeze';
     if (world.rngVisual() < dt * 0.5) note(world, 'You are freezing — get to a fire!');
   }
 
@@ -661,6 +668,7 @@ export function stepSurvival(world, dt, input) {
     if (p.bleedTicks >= INJURY.bleedDamageSeconds * 60) {
       p.bleedTicks = 0;
       p.health = Math.max(0, p.health - 1);
+      world.lastDamageCause = 'bleed';
     }
   } else {
     p.bleedTicks = 0;
@@ -678,19 +686,32 @@ export function stepSurvival(world, dt, input) {
 
 /** The survival status line: active conditions, fatigue, morale. */
 export function survivalStatusLine(world) {
+  return `${survivalConditionsLine(world)} · ${fatigueMoraleLine(world)}`;
+}
+
+/** v12: the conditions half of the survival line — the HUD draws it on
+ * its own row so a long condition list can never crowd the beacon line.
+ * "✓ Healthy" when nothing ails the player. */
+export function survivalConditionsLine(world) {
   const p = world.player;
   const bits = [];
   if (p.bleeding) bits.push('🩸 Bleeding (I)');
   if (p.sick) bits.push('🤒 Sick (M)');
   if (p.sleeping) bits.push(`💤 Sleeping ${Math.floor(p.sleepElapsed || 0)}s/30s`);
-  bits.push(`😴 Fatigue ${Math.round(p.fatigue || 0)}`);
+  return bits.length ? bits.join(' · ') : '✓ Healthy';
+}
+
+/** v12: the fatigue/morale half of the survival line — its own HUD row. */
+export function fatigueMoraleLine(world) {
+  const p = world.player;
   const morale = Math.round(p.morale ?? MORALE.start);
-  bits.push((p.morale ?? MORALE.start) < MORALE.lowThreshold
-    ? `💔 Morale ${morale} LOW` : `🙂 Morale ${morale}`);
-  return bits.join(' · ');
+  return `😴 Fatigue ${Math.round(p.fatigue || 0)} · ${(p.morale ?? MORALE.start) < MORALE.lowThreshold
+    ? `💔 Morale ${morale} LOW` : `🙂 Morale ${morale}`}`;
 }
 
 /** The skills line: Woodcutting / Fishing / Combat levels. */
 export function skillsStatusLine(world) {
-  return `🌲 Woodcutting Lv${skillLevel(world, 'woodcutting')} · 🎣 Fishing Lv${skillLevel(world, 'fishing')} · ⚔️ Combat Lv${skillLevel(world, 'combat')}`;
+  // v12: short labels — "Wood"/"Fish" fit the panel; the full names
+  // are in the How to Play screen.
+  return `🌲 Wood Lv${skillLevel(world, 'woodcutting')} · 🎣 Fish Lv${skillLevel(world, 'fishing')} · ⚔️ Combat Lv${skillLevel(world, 'combat')}`;
 }

@@ -14,10 +14,38 @@ import { buildTrap, buildWatchtower, farmAction, stepFarms, stepTraps } from './
 import { craftArmor, craftAxe, hideDropFor, upgradeWorkbench } from './equipment.js';
 import { stepExertion } from './exertion.js';
 import { addResource, bandageAction, buildWarehouse, catchSickness, depositAll, medicineAction, onAshfangSlain, startDrinking, startSleep, stepSurvival, wakeSleep, withdrawAll } from './survival.js';
+import { stepTutorial, createTutorial } from './tutorial.js';
 
 export const EVENT_GAME_OVER = 1;
 export const EVENT_DAY_PASSED = 2;
 export const EVENT_WOLF_SLAIN = 4;
+
+// What killed the player, for the defeat screen. damagePlayer records
+// the category; starvation, poison, bleeding, freezing and thirst mark
+// themselves at their damage sites.
+export const DEATH_CAUSES = {
+  wolf: 'Slain by wolves',
+  ashfang: 'Slain by Ashfang',
+  elite: 'Slain by an elite wolf',
+  spitter: 'Slain by a spitter',
+  burrower: 'Slain by a burrower',
+  boss: 'Slain by Ashlord',
+  starve: 'Starved',
+  poison: 'Poisoned in the Mire',
+  bleed: 'Bled out',
+  freeze: 'Froze in the cold',
+  thirst: 'Died of thirst',
+  unknown: 'The wild took you',
+};
+
+export function deathCauseText(cause) {
+  return DEATH_CAUSES[cause] || DEATH_CAUSES.unknown;
+}
+
+/** Record what just hurt the player (category only, no text). */
+export function markDamage(world, cause) {
+  if (world) world.lastDamageCause = cause || 'unknown';
+}
 
 export const NODE_TREE = 'tree';
 export const NODE_ROCK = 'rock';
@@ -53,6 +81,14 @@ export function createWorld(seed = WORLD_SEED_DEFAULT) {
     drinking: { active: false, elapsed: 0, healthAtStart: 0 },
     moraleBeaconNight: 0,
     lastCapLogAt: -99,
+    // v12: the sound engine (null headless — every hook is a no-op
+    // without it), the defeat cause, the day-transition banner, and the
+    // tutorial state. None of it enters the gameplay hash.
+    sound: null,
+    deathCause: null,
+    lastDamageCause: null,
+    dayBanner: null,
+    tutorial: createTutorial(),
     victory: false,
     fullVictory: false,
     // Two victory milestones, independent flags: the beacon (survival
@@ -152,6 +188,12 @@ export function resetWorld(world) {
   world.drinking = { active: false, elapsed: 0, healthAtStart: 0 };
   world.moraleBeaconNight = 0;
   world.lastCapLogAt = -99;
+  // v12: a fresh run forgets the last death and the tutorial, but keeps
+  // the sound engine (it is attached once at boot, not per run).
+  world.deathCause = null;
+  world.lastDamageCause = null;
+  world.dayBanner = null;
+  world.tutorial = createTutorial();
   world.victory = false;
   world.fullVictory = false;
   world.progress = { beaconCompleted: false, ashlordDefeated: false };
@@ -520,6 +562,9 @@ function advanceClock(world, dt, dayLength) {
     world.bossSpawnedTonight = false;
     world.nightAnnounced = false;
     world.stormWarned = false;
+    // v12: the day-transition banner — a big "DAY N" that fades over 3s.
+    // Visual only, never in the hash.
+    world.dayBanner = { day: world.day, until: world.time + 3 };
     // Dawn restocks the pond to 2 fish, once per new day.
     world.pond.fishStock = FISHING.stockMax;
     // Two victory milestones, independent flags:
@@ -530,6 +575,7 @@ function advanceClock(world, dt, dayLength) {
     //   offers to keep surviving — and to prepare for Night 5.
     // The boss flag takes precedence when both are true on the same dawn.
     if (world.player.health > 0) {
+      const wasVictory = world.victory;
       if (world.progress.ashlordDefeated) {
         world.victory = true;
         world.fullVictory = true;
@@ -543,6 +589,10 @@ function advanceClock(world, dt, dayLength) {
         world.progress.beaconCompleted = true;
         pushLog(world, 'Dawn breaks on the signal — you did it!');
       }
+      // v12: the victory fanfare, once per win (not once per dawn in
+      // endless mode — the flag flips back to false when the player
+      // chooses to keep surviving).
+      if (!wasVictory && world.victory && world.sound) world.sound.play('victory', world.time);
     }
     pushLog(world, `Day ${world.day} — you survived the night! (+100)`);
     return EVENT_DAY_PASSED;
@@ -582,6 +632,7 @@ function drainHunger(world, dt) {
   player.hunger = Math.max(0, player.hunger - drain * storm * cold * dt);
   if (player.hunger <= 0) {
     player.health = Math.max(0, player.health - PLAYER.starveDamagePerSecond * dt);
+    markDamage(world, 'starve');
     if (world.rngVisual() < dt * 0.5) pushLog(world, 'You are starving — eat berries (F)!');
   }
 }
@@ -594,6 +645,7 @@ function stepHazards(world, dt) {
   if (player.health <= 0) return;
   if (inPoisonFog(player.x, player.y)) {
     player.health = Math.max(0, player.health - HAZARDS.poisonDamagePerSecond * dt);
+    markDamage(world, 'poison');
     if (world.rngVisual() < dt * 0.5) pushLog(world, 'Poison fog burns your lungs — get out of the deep Mire!');
   }
 }
@@ -676,38 +728,51 @@ export function stepWorld(world, dt, input, dayLength) {
     }
   }
 
-  // Build orders from the number keys.
-  if (input.build === 'campfire') buildCampfireAt(world, player.x + player.facing * 46, player.y + 30, false);
-  else if (input.build === 'wall') buildWallAt(world, player.x + player.facing * 46, player.y + 30);
-  else if (input.build === 'workbench') buildWorkbenchAt(world, player.x + player.facing * 46, player.y + 30);
-  else if (input.build === 'torch') lightTorchAt(world, player.x + player.facing * 40, player.y + 26);
-  else if (input.build === 'warehouse') buildWarehouse(world);
+  // Build orders from the number keys. Every successful construction
+  // plays the build knock (v12); a failed one (too poor, too close)
+  // plays nothing — the note in the log is the feedback.
+  let built = false;
+  if (input.build === 'campfire') built = buildCampfireAt(world, player.x + player.facing * 46, player.y + 30, false) === true;
+  else if (input.build === 'wall') built = buildWallAt(world, player.x + player.facing * 46, player.y + 30) === true;
+  else if (input.build === 'workbench') built = buildWorkbenchAt(world, player.x + player.facing * 46, player.y + 30) === true;
+  else if (input.build === 'torch') built = lightTorchAt(world, player.x + player.facing * 40, player.y + 26) === true;
+  else if (input.build === 'warehouse') built = buildWarehouse(world) === true;
+  if (built && world.sound) world.sound.play('build', world.time);
 
-  if (input.eat) eatBerries(world);
-  if (input.cook) cookMeal(world);
-  if (input.eatMeal) eatMeal(world);
-  if (input.refuel) refuelCampfire(world);
-  if (input.reinforce) reinforceWall(world);
-  if (input.shelter) buildShelter(world);
-  if (input.beacon) interactBeacon(world);
-  if (input.repair) repairBeacon(world);
-  if (input.craftRod) craftFishingRod(world);
+  if (input.eat && eatBerries(world) && world.sound) world.sound.play('eat', world.time);
+  if (input.cook && cookMeal(world) && world.sound) world.sound.play('cook', world.time);
+  if (input.eatMeal && eatMeal(world) && world.sound) world.sound.play('eat', world.time);
+  if (input.refuel && refuelCampfire(world) && world.sound) world.sound.play('stoke', world.time);
+  if (input.reinforce && reinforceWall(world) && world.sound) world.sound.play('repair', world.time);
+  if (input.shelter && buildShelter(world) && world.sound) world.sound.play('build', world.time);
+  if (input.beacon) {
+    // The V key is context-sensitive: build, light or stoke — the sound
+    // names which one just happened.
+    const hadBeacon = !!world.beacon;
+    const wasLit = !!(world.beacon && world.beacon.lit);
+    if (interactBeacon(world) && world.sound) {
+      world.sound.play(!hadBeacon ? 'build' : !wasLit ? 'beacon' : 'stoke', world.time);
+    }
+  }
+  if (input.repair && repairBeacon(world) && world.sound) world.sound.play('repair', world.time);
+  if (input.craftRod && craftFishingRod(world) && world.sound) world.sound.play('build', world.time);
   if (input.fish) startFishing(world);
-  if (input.cookFish) cookFishMeal(world);
-  if (input.upgradeBench) upgradeWorkbench(world);
-  if (input.craftAxe) craftAxe(world);
-  if (input.craftArmor) craftArmor(world);
-  if (input.buildWatchtower) buildWatchtower(world);
-  if (input.buildTrap) buildTrap(world);
-  if (input.farm) farmAction(world);
+  if (input.cookFish && cookFishMeal(world) && world.sound) world.sound.play('cook', world.time);
+  if (input.upgradeBench && upgradeWorkbench(world) && world.sound) world.sound.play('build', world.time);
+  if (input.craftAxe && craftAxe(world) && world.sound) world.sound.play('build', world.time);
+  if (input.craftArmor && craftArmor(world) && world.sound) world.sound.play('build', world.time);
+  if (input.buildWatchtower && buildWatchtower(world) && world.sound) world.sound.play('build', world.time);
+  if (input.buildTrap && buildTrap(world) && world.sound) world.sound.play('build', world.time);
+  if (input.farm && farmAction(world) && world.sound) world.sound.play('build', world.time);
   // v11 one-shots: drink (T), sleep (N), bandage (I), medicine (M),
-  // warehouse deposit (Y) / withdraw (P).
+  // warehouse deposit (Y) / withdraw (P). The drink/sleep completion
+  // sounds fire in survival.js; bandage/medicine play 'heal' here.
   if (input.drink) startDrinking(world);
   if (input.sleep) startSleep(world);
-  if (input.bandage) bandageAction(world);
-  if (input.medicine) medicineAction(world);
-  if (input.deposit) depositAll(world);
-  if (input.withdraw) withdrawAll(world);
+  if (input.bandage && bandageAction(world) && world.sound) world.sound.play('heal', world.time);
+  if (input.medicine && medicineAction(world) && world.sound) world.sound.play('heal', world.time);
+  if (input.deposit && depositAll(world) && world.sound) world.sound.play('pickup', world.time);
+  if (input.withdraw && withdrawAll(world) && world.sound) world.sound.play('pickup', world.time);
   if (input.gather || input.attack) startSwing(world, input);
 
   // Cumulative exertion (v10): recovery only runs while the player is
@@ -823,8 +888,16 @@ export function stepWorld(world, dt, input, dayLength) {
     if (f.life <= 0) world.floaters.splice(i, 1);
   }
 
+  // v12: the tutorial watches for firsts (pure reads — no RNG, no hash
+  // impact) and the defeat screen records its cause exactly once, on
+  // the tick health reaches zero. stepWorld returns early once
+  // gameOver is set, so the fanfare cannot fire twice.
+  stepTutorial(world);
+
   if (player.health <= 0) {
     world.gameOver = true;
+    world.deathCause = world.lastDamageCause || 'unknown';
+    if (world.sound) world.sound.play('defeat', world.time);
     events |= EVENT_GAME_OVER;
     pushLog(world, `You did not survive Day ${world.day}. Press R to try again.`);
   }
