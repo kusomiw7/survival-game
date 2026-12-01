@@ -38,6 +38,7 @@ export function inventorySlots(world) {
     { key: 'wood', label: 'Wood', count: player.wood, colour: '#b07a3a' },
     { key: 'stone', label: 'Stone', count: player.stone, colour: '#9aa5ad' },
     { key: 'berry', label: 'Berries', count: player.berries, colour: '#ff7b9c' },
+    { key: 'meal', label: 'Meals', count: player.meals, colour: '#ff9f1c' },
     { key: 'torch', label: 'Torches', count: player.torches, colour: '#ffb347' },
   ];
 }

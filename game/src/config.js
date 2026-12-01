@@ -64,6 +64,13 @@ export const CRAFT = {
   berriesHealHealth: 6,
 };
 
+export const COOK = {
+  berriesPerMeal: 2,
+  mealHunger: 70,
+  mealHealth: 30,
+  cookRange: 170,
+};
+
 export const SCORE = {
   woodPerPoint: 1,
   wolfPerPoints: 25,

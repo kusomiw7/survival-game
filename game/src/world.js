@@ -4,6 +4,7 @@ import { GATHER, NIGHT_END, NIGHT_START, PLAYER, STEP, WORLD_HEIGHT, WORLD_SEED_
 import { makeSeededRandom, randomInt } from './random.js';
 import { spawnWolfPack, stepWolf } from './enemies.js';
 import { buildCampfireAt, buildWallAt, buildWorkbenchAt, lightTorchAt } from './build.js';
+import { cookMeal, eatMeal } from './cooking.js';
 
 export const EVENT_GAME_OVER = 1;
 export const EVENT_DAY_PASSED = 2;
@@ -102,7 +103,7 @@ export function resetWorld(world) {
     x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 + 40,
     vx: 0, vy: 0, facing: 1, moving: false,
     health: PLAYER.maxHealth, hunger: PLAYER.maxHunger,
-    wood: 0, stone: 0, berries: 0, torches: 1,
+    wood: 0, stone: 0, berries: 0, torches: 1, meals: 0, mealsCooked: 0,
     attackCooldown: 0, swing: 0, hurtFlash: 0, gatherFlash: 0,
     wolvesSlain: 0, woodGathered: 0, stoneGathered: 0, berriesGathered: 0,
     builtCount: 0, daysSurvived: 0,
@@ -260,6 +261,8 @@ export function stepWorld(world, dt, input, dayLength) {
   else if (input.build === 'torch') lightTorchAt(world, player.x + player.facing * 40, player.y + 26);
 
   if (input.eat) eatBerries(world);
+  if (input.cook) cookMeal(world);
+  if (input.eatMeal) eatMeal(world);
   if (input.gather || input.attack) swingAxe(world, input);
 
   // Wolves: spawn at nightfall and whenever the pack thins out.

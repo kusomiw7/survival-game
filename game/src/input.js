@@ -14,6 +14,8 @@ export function createInput(canvas) {
     clicked: false,
     buildRequest: null,
     eatRequest: false,
+    cookRequest: false,
+    eatMealRequest: false,
     restartRequest: false,
     startRequest: false,
     craftRequest: false,
@@ -34,6 +36,8 @@ export function createInput(canvas) {
     else if (key === '4') input.craftRequest = true;
     else if (key === '5') input.buildRequest = BUILD_KEY_TORCH;
     else if (key === 'f') input.eatRequest = true;
+    else if (key === 'c') input.cookRequest = true;
+    else if (key === 'g') input.eatMealRequest = true;
     else if (key === 'r') input.restartRequest = true;
     else if (key === 'Enter') input.startRequest = true;
   });
@@ -85,11 +89,15 @@ export function pollWorldInput(input, camera, world) {
     attack: input.mouseDown || input.clicked,
     build: input.buildRequest,
     eat: input.eatRequest,
+    cook: input.cookRequest,
+    eatMeal: input.eatMealRequest,
     craft: input.craftRequest,
     aimX, aimY,
   };
   input.buildRequest = null;
   input.eatRequest = false;
+  input.cookRequest = false;
+  input.eatMealRequest = false;
   input.craftRequest = false;
   input.clicked = false;
   return gathered;

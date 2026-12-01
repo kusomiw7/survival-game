@@ -7,6 +7,7 @@ import { DAY_LENGTH_SECONDS, PLAYER, STEP } from './config.js';
 import { resetWorld, stepWorld } from './world.js';
 import { spawnWolfPack } from './enemies.js';
 import { buildCampfireAt, buildWallAt, buildWorkbenchAt, lightTorchAt } from './build.js';
+import { cookMeal } from './cooking.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
 const SAMPLE = STEP;
@@ -21,7 +22,7 @@ function gatherAutopilot(world) {
     const d = Math.hypot(tree.x - player.x, tree.y - player.y);
     if (d < bestDist) { bestDist = d; best = tree; }
   }
-  if (!best) return { mx: 0, my: 0, gather: false, attack: false, build: null, eat: false, aimX: player.x, aimY: player.y };
+  if (!best) return { mx: 0, my: 0, gather: false, attack: false, build: null, eat: false, cook: false, eatMeal: false, aimX: player.x, aimY: player.y };
   const dx = best.x - player.x;
   const dy = best.y - player.y;
   const length = Math.hypot(dx, dy) || 1;
@@ -33,6 +34,8 @@ function gatherAutopilot(world) {
     attack: false,
     build: null,
     eat: false,
+    cook: false,
+    eatMeal: false,
     aimX: best.x,
     aimY: best.y,
   };
@@ -41,7 +44,7 @@ function gatherAutopilot(world) {
 function runSteps(world, seconds, pilot) {
   const steps = Math.floor(seconds / SAMPLE);
   for (let i = 0; i < steps; i += 1) {
-    const input = pilot ? pilot(world) : { mx: 0, my: 0, gather: false, attack: false, build: null, eat: false, aimX: world.player.x, aimY: world.player.y };
+    const input = pilot ? pilot(world) : { mx: 0, my: 0, gather: false, attack: false, build: null, eat: false, cook: false, eatMeal: false, aimX: world.player.x, aimY: world.player.y };
     stepWorld(world, SAMPLE, input, DAY_LENGTH_SECONDS);
     if (world.gameOver) break;
   }
@@ -87,6 +90,7 @@ export function stageShot(name, world) {
     player.torches = 1;
     placeWolvesNear(world, 4, 300);
     runSteps(world, 2, null);
+    cookMeal(world);
     return { screen: SCREEN_PLAY };
   }
   if (name === 'build') {
@@ -102,6 +106,7 @@ export function stageShot(name, world) {
     buildWorkbenchAt(world, player.x + 150, player.y + 80);
     lightTorchAt(world, player.x + 80, player.y + 100);
     runSteps(world, 1, null);
+    cookMeal(world);
     return { screen: SCREEN_PLAY };
   }
   // Cover: a full day scene — gather, then camp, then wolves closing in.
@@ -111,8 +116,9 @@ export function stageShot(name, world) {
   buildCampfireAt(world, player.x + 130, player.y - 50, false);
   buildWallAt(world, player.x - 90, player.y + 70);
   buildWorkbenchAt(world, player.x + 160, player.y + 70);
-  placeWolvesNear(world, 2, 300);
+  placeWolvesNear(world, 3, 260);
   runSteps(world, 1, null);
+  cookMeal(world);
   return { screen: SCREEN_PLAY };
 }
 

@@ -500,18 +500,19 @@ export function drawHud(ctx, world, screen) {
     ctx.fillText(`× ${slot.count}`, x + 32, barY + 42);
   });
   // Build menu, bottom left.
-  drawPanel(ctx, 12, VIEW_HEIGHT - 148, 268, 136);
+  drawPanel(ctx, 12, VIEW_HEIGHT - 166, 268, 154);
   ctx.fillStyle = '#ffd166';
   ctx.font = 'bold 14px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('BUILD  (stand near, press key)', 24, VIEW_HEIGHT - 126);
+  ctx.fillText('BUILD  (stand near, press key)', 24, VIEW_HEIGHT - 144);
   ctx.fillStyle = '#fff';
   ctx.font = '13px sans-serif';
-  ctx.fillText(`[1] Campfire — ${BUILD_COST.campfire.wood} wood ${BUILD_COST.campfire.stone} stone`, 24, VIEW_HEIGHT - 104);
-  ctx.fillText(`[2] Wall — ${BUILD_COST.wall.wood} wood`, 24, VIEW_HEIGHT - 84);
-  ctx.fillText(`[3] Workbench — ${BUILD_COST.workbench.wood} wood ${BUILD_COST.workbench.stone} stone`, 24, VIEW_HEIGHT - 64);
-  ctx.fillText('[4] Craft torch (at bench)   [5] Plant torch', 24, VIEW_HEIGHT - 44);
-  ctx.fillText('[E] Gather / attack   [F] Eat berries', 24, VIEW_HEIGHT - 24);
+  ctx.fillText(`[1] Campfire — ${BUILD_COST.campfire.wood} wood ${BUILD_COST.campfire.stone} stone`, 24, VIEW_HEIGHT - 122);
+  ctx.fillText(`[2] Wall — ${BUILD_COST.wall.wood} wood`, 24, VIEW_HEIGHT - 102);
+  ctx.fillText(`[3] Workbench — ${BUILD_COST.workbench.wood} wood ${BUILD_COST.workbench.stone} stone`, 24, VIEW_HEIGHT - 82);
+  ctx.fillText('[4] Craft torch (at bench)   [5] Plant torch', 24, VIEW_HEIGHT - 62);
+  ctx.fillText('[C] Cook meal (2 berries, at fire)   [G] Eat meal', 24, VIEW_HEIGHT - 42);
+  ctx.fillText('[E] Gather / attack   [F] Eat berries', 24, VIEW_HEIGHT - 22);
   // Log, bottom right.
   ctx.textAlign = 'right';
   ctx.font = '13px sans-serif';
@@ -578,7 +579,7 @@ export function drawTitle(ctx, world) {
   ctx.fillStyle = '#fff';
   ctx.font = '16px sans-serif';
   ctx.fillText('WASD / arrows — move      Mouse / E — gather & fight', VIEW_WIDTH / 2, 360);
-  ctx.fillText('1 campfire · 2 wall · 3 workbench · 4 craft torch · 5 plant torch · F eat', VIEW_WIDTH / 2, 388);
+  ctx.fillText('1 campfire · 2 wall · 3 workbench · 4 craft torch · 5 plant torch · C cook · G eat meal · F eat', VIEW_WIDTH / 2, 388);
   ctx.fillStyle = '#ffe66d';
   ctx.font = 'bold 22px sans-serif';
   ctx.fillText('Click or press Enter to begin', VIEW_WIDTH / 2, 452);
