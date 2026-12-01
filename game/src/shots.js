@@ -64,6 +64,23 @@ function placeWolvesNear(world, count, distance) {
   }
 }
 
+function placeWolvesWest(world, count, distance) {
+  const player = world.player;
+  for (let i = 0; i < count; i += 1) {
+    // Spread across the west side so each wolf meets a different wall.
+    // State 'hunt': a hunting wolf presses straight at its own wall instead
+    // of circling (stalk's +0.9 offset herds the pack onto one wall).
+    const angle = Math.PI + (i - (count - 1) / 2) * 0.5;
+    world.wolves.push({
+      x: player.x + Math.cos(angle) * distance,
+      y: player.y + Math.sin(angle) * distance * 0.7,
+      health: 55, maxHealth: 55,
+      state: 'hunt', stateTime: 8, attackCooldown: 0,
+      flash: 0, facing: 1, seed: i,
+    });
+  }
+}
+
 function giveSupplies(world, wood, stone, berries) {
   world.player.wood += wood;
   world.player.stone += stone;
@@ -85,11 +102,12 @@ export function stageShot(name, world) {
   if (name === 'night') {
     world.clock = 0.72;
     giveSupplies(world, 8, 6, 3);
-    buildWallAt(world, player.x - 70, player.y + 60);
+    // The wall sits on the wolves' circling path, so one of them chews it.
+    buildWallAt(world, player.x - 200, player.y + 40);
     lightTorchAt(world, player.x + 60, player.y + 70);
     player.torches = 1;
     placeWolvesNear(world, 4, 300);
-    runSteps(world, 2, null);
+    runSteps(world, 5, null);
     cookMeal(world);
     return { screen: SCREEN_PLAY };
   }
@@ -109,15 +127,22 @@ export function stageShot(name, world) {
     cookMeal(world);
     return { screen: SCREEN_PLAY };
   }
-  // Cover: a full day scene — gather, then camp, then wolves closing in.
+  // Cover: a night siege — a walled camp, wolves chewing the wall line, a
+  // meal cooking on a fire whose fuel bar is draining. The player shelters
+  // by the fire, so the pack circles at the wall line and chews it.
+  // Gather in daylight first (no night spawns during the gather phase).
   world.clock = 0.3;
   runSteps(world, 8, gatherAutopilot);
-  giveSupplies(world, 14, 9, 4);
+  giveSupplies(world, 24, 12, 6);
   buildCampfireAt(world, player.x + 130, player.y - 50, false);
-  buildWallAt(world, player.x - 90, player.y + 70);
+  buildWallAt(world, player.x - 210, player.y - 60);
+  buildWallAt(world, player.x - 210, player.y);
+  buildWallAt(world, player.x - 210, player.y + 60);
   buildWorkbenchAt(world, player.x + 160, player.y + 70);
-  placeWolvesNear(world, 3, 260);
-  runSteps(world, 1, null);
+  lightTorchAt(world, player.x + 80, player.y + 100);
+  world.clock = 0.72;
+  placeWolvesWest(world, 3, 300);
+  runSteps(world, 4, null);
   cookMeal(world);
   return { screen: SCREEN_PLAY };
 }

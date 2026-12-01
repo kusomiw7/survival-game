@@ -2,7 +2,7 @@
 // stage a deterministic frame for screenshots.
 import { DAY_LENGTH_SECONDS, STEP, VIEW_HEIGHT, VIEW_WIDTH } from './config.js';
 import { createWorld, resetWorld, stepWorld } from './world.js';
-import { createInput, pollWorldInput, restartPressed, startPressed } from './input.js';
+import { createInput, consumeOneShots, pollWorldInput, restartPressed, startPressed } from './input.js';
 import { cameraFor, drawGameOver, drawHud, drawTitle, drawWorld, SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 import { stageShot, stageTitle } from './shots.js';
 import { craftTorch } from './build.js';
@@ -47,23 +47,40 @@ function tick(time) {
 
   if (screen === SCREEN_TITLE) {
     if (startPressed(input)) {
+      // Start from a fresh world: the title scene idles the simulation (and
+      // burns the starter campfire's fuel), so it must not become the game.
+      resetWorld(world);
       screen = SCREEN_PLAY;
       announce('Playing Emberwild. Gather by day, survive the night.');
     }
     accumulator += dt;
     while (accumulator >= STEP) {
-      stepWorld(world, STEP, { mx: 0, my: 0, gather: false, attack: false, build: null, eat: false, cook: false, eatMeal: false, aimX: world.player.x, aimY: world.player.y }, DAY_LENGTH_SECONDS);
+      stepWorld(world, STEP, { mx: 0, my: 0, gather: false, attack: false, build: null, eat: false, cook: false, eatMeal: false, refuel: false, aimX: world.player.x, aimY: world.player.y }, DAY_LENGTH_SECONDS);
       accumulator -= STEP;
     }
   } else if (screen === SCREEN_PLAY) {
     const frameInput = pollWorldInput(input, cameraFor(world), world);
-    if (frameInput.craft) craftTorch(world);
     accumulator += dt;
     let guard = 0;
+    let consumed = false;
     while (accumulator >= STEP && guard < 8) {
       stepWorld(world, STEP, frameInput, DAY_LENGTH_SECONDS);
       accumulator -= STEP;
       guard += 1;
+      if (!consumed) {
+        // One-shot requests act exactly once: the first simulation step eats
+        // them, so later steps in this frame cannot repeat them, and a frame
+        // that runs zero steps leaves them queued for the next frame.
+        if (frameInput.craft) craftTorch(world);
+        frameInput.build = null;
+        frameInput.eat = false;
+        frameInput.cook = false;
+        frameInput.eatMeal = false;
+        frameInput.refuel = false;
+        frameInput.craft = false;
+        consumeOneShots(input);
+        consumed = true;
+      }
     }
     if (world.gameOver) {
       screen = SCREEN_OVER;

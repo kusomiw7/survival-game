@@ -2,6 +2,7 @@
 // the portable answer to a wolf bite — raw berries barely help, a cooked meal
 // puts back real health and hunger, but it costs berries and a fire to stand by.
 import { COOK, PLAYER } from './config.js';
+import { isFireLit } from './build.js';
 
 function note(world, text) {
   world.log.unshift(text);
@@ -23,10 +24,11 @@ function mealParticles(world, x, y) {
   }
 }
 
-/** True when the player stands close enough to a campfire to cook at it. */
+/** True when the player stands close enough to a campfire that is still burning to cook at it. */
 export function playerNearCampfire(world) {
   const player = world.player;
   for (const fire of world.fires) {
+    if (!isFireLit(fire)) continue;
     const dx = fire.x - player.x;
     const dy = fire.y - player.y;
     if (dx * dx + dy * dy < COOK.cookRange * COOK.cookRange) return true;

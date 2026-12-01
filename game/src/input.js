@@ -16,6 +16,7 @@ export function createInput(canvas) {
     eatRequest: false,
     cookRequest: false,
     eatMealRequest: false,
+    refuelRequest: false,
     restartRequest: false,
     startRequest: false,
     craftRequest: false,
@@ -38,6 +39,7 @@ export function createInput(canvas) {
     else if (key === 'f') input.eatRequest = true;
     else if (key === 'c') input.cookRequest = true;
     else if (key === 'g') input.eatMealRequest = true;
+    else if (key === 'x') input.refuelRequest = true;
     else if (key === 'r') input.restartRequest = true;
     else if (key === 'Enter') input.startRequest = true;
   });
@@ -76,8 +78,11 @@ export function gatherHeld(input) {
 }
 
 /**
- * Build this frame's world input from the raw keyboard/mouse state, and clear
- * the one-shot requests (build, eat, craft) so each keypress acts exactly once.
+ * Build this frame's world input from the raw keyboard/mouse state. One-shot
+ * requests (build, eat, cook, refuel, craft) are NOT cleared here: they stay
+ * queued until a simulation step consumes them (see consumeOneShots), so a
+ * frame that runs zero steps cannot lose a keypress, and a frame that runs
+ * several steps cannot repeat it.
  */
 export function pollWorldInput(input, camera, world) {
   const { mx, my } = movementAxes(input);
@@ -91,16 +96,22 @@ export function pollWorldInput(input, camera, world) {
     eat: input.eatRequest,
     cook: input.cookRequest,
     eatMeal: input.eatMealRequest,
+    refuel: input.refuelRequest,
     craft: input.craftRequest,
     aimX, aimY,
   };
+  return gathered;
+}
+
+/** Clear the one-shot requests after a simulation step has consumed them. */
+export function consumeOneShots(input) {
   input.buildRequest = null;
   input.eatRequest = false;
   input.cookRequest = false;
   input.eatMealRequest = false;
+  input.refuelRequest = false;
   input.craftRequest = false;
   input.clicked = false;
-  return gathered;
 }
 
 /** True once when the player presses Enter or clicks to start. */

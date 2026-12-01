@@ -3,7 +3,7 @@
 import { GATHER, NIGHT_END, NIGHT_START, PLAYER, STEP, WORLD_HEIGHT, WORLD_SEED_DEFAULT, WORLD_WIDTH } from './config.js';
 import { makeSeededRandom, randomInt } from './random.js';
 import { spawnWolfPack, stepWolf } from './enemies.js';
-import { buildCampfireAt, buildWallAt, buildWorkbenchAt, lightTorchAt } from './build.js';
+import { buildCampfireAt, buildWallAt, buildWorkbenchAt, isFireLit, lightTorchAt, refuelCampfire } from './build.js';
 import { cookMeal, eatMeal } from './cooking.js';
 
 export const EVENT_GAME_OVER = 1;
@@ -178,12 +178,31 @@ function regrowNodes(world, dt) {
 function burnFires(world, dt) {
   for (const fire of world.fires) {
     fire.flicker = (fire.flicker || 0) + dt;
+    if (!isFireLit(fire)) continue;
+    fire.fuel = Math.max(0, fire.fuel - dt);
+    if (fire.fuel <= 0 && !fire.dead) {
+      fire.dead = true;
+      pushLog(world, 'A campfire burned out — stoke it with wood (X).');
+      continue;
+    }
     if (Math.random() < dt * 6) {
       world.particles.push({
         x: fire.x + (Math.random() - 0.5) * 14, y: fire.y - 6,
         vx: (Math.random() - 0.5) * 12, vy: -28 - Math.random() * 22,
         life: 0.6 + Math.random() * 0.4, maxLife: 1, colour: '#ffb347', size: 2 + Math.random() * 3,
       });
+    }
+  }
+}
+
+/** Torches burn down and go out; a spent torch is gone, not just dark. */
+function burnTorches(world, dt) {
+  for (let i = world.torches.length - 1; i >= 0; i -= 1) {
+    const torch = world.torches[i];
+    torch.life -= dt;
+    if (torch.life <= 0) {
+      world.torches.splice(i, 1);
+      pushLog(world, 'A torch burned out.');
     }
   }
 }
@@ -221,6 +240,7 @@ function warmByFire(world, dt) {
   const player = world.player;
   let nearFire = false;
   for (const fire of world.fires) {
+    if (!isFireLit(fire)) continue;
     if (distance(player.x, player.y, fire.x, fire.y) < PLAYER.fireWarmRadius) { nearFire = true; break; }
   }
   if (nearFire && player.health > 0 && player.health < PLAYER.maxHealth) {
@@ -263,6 +283,7 @@ export function stepWorld(world, dt, input, dayLength) {
   if (input.eat) eatBerries(world);
   if (input.cook) cookMeal(world);
   if (input.eatMeal) eatMeal(world);
+  if (input.refuel) refuelCampfire(world);
   if (input.gather || input.attack) swingAxe(world, input);
 
   // Wolves: spawn at nightfall and whenever the pack thins out.
@@ -282,11 +303,24 @@ export function stepWorld(world, dt, input, dayLength) {
       events |= EVENT_WOLF_SLAIN;
       addFloater(world, wolf.x, wolf.y - 20, '+25', '#ffd166');
       pushLog(world, 'Wolf driven off! (+25)');
+    } else if (result === 'fled') {
+      // Dawn broke and the wolf ran for the trees: no score, no fanfare.
+      world.wolves.splice(i, 1);
+    }
+  }
+  // Walls chewed to nothing are gone.
+  for (let i = world.walls.length - 1; i >= 0; i -= 1) {
+    if (world.walls[i].health <= 0) {
+      world.walls.splice(i, 1);
+      pushLog(world, 'A wall was smashed through!');
+    } else if (world.walls[i].flash > 0) {
+      world.walls[i].flash -= dt;
     }
   }
 
   regrowNodes(world, dt);
   burnFires(world, dt);
+  burnTorches(world, dt);
   drainHunger(world, dt);
   warmByFire(world, dt);
 
@@ -354,12 +388,15 @@ export function swingAxe(world, input) {
     return;
   }
 
-  // Otherwise harvest the nearest living node near the aim point.
+  // Otherwise harvest the nearest living node the player can actually reach:
+  // the node must be within the player's gather range, not just near the mouse.
   const nodes = [...world.trees, ...world.rocks, ...world.bushes];
   let best = null;
-  let bestDist = PLAYER.gatherRange + 40;
+  let bestDist = Infinity;
   for (const node of nodes) {
     if (node.hitsLeft <= 0) continue;
+    const reach = distance(player.x, player.y, node.x, node.y);
+    if (reach > PLAYER.gatherRange) continue;
     const d = distance(aimX, aimY, node.x, node.y);
     if (d < bestDist) { bestDist = d; best = node; }
   }

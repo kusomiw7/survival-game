@@ -1,6 +1,7 @@
 // Wolves: the night threat. They stalk the campfire light, circle the player,
 // lunge when close, and flee when their health is gone.
-import { PLAYER, WOLF } from './config.js';
+import { CRAFT, PLAYER, WOLF } from './config.js';
+import { isFireLit, isTorchLit } from './build.js';
 
 function wolfDistance(ax, ay, bx, by) {
   return Math.hypot(ax - bx, ay - by);
@@ -28,7 +29,7 @@ export function spawnWolfPack(world, count) {
   }
 }
 
-/** One wolf, one tick. Returns 'slain' when the wolf's health hits zero. */
+/** One wolf, one tick. Returns 'slain' when the wolf's health hits zero, 'fled' when dawn sends it running for the trees. */
 export function stepWolf(world, wolf, dt) {
   const player = world.player;
   if (wolf.health <= 0) return 'slain';
@@ -36,27 +37,50 @@ export function stepWolf(world, wolf, dt) {
   if (wolf.attackCooldown > 0) wolf.attackCooldown -= dt;
   wolf.stateTime -= dt;
 
+  const night = world.clock >= 0.58 && world.clock < 0.96;
+  const speed = night ? WOLF.nightSpeed : WOLF.speed;
+
+  if (!night && wolf.state !== 'flee') wolf.state = 'flee';
+  if (wolf.state === 'flee') {
+    // Daybreak: run straight away from the player until far enough to vanish.
+    const away = Math.atan2(wolf.y - player.y, wolf.x - player.x);
+    wolf.x += Math.cos(away) * speed * dt;
+    wolf.y += Math.sin(away) * speed * dt;
+    wolf.facing = player.x >= wolf.x ? 1 : -1;
+    clampOutOfWalls(world, wolf); // fleeing wolves still cannot pass through walls
+    if (wolfDistance(wolf.x, wolf.y, player.x, player.y) > 800) return 'fled';
+    return 'alive';
+  }
+
   const distToPlayer = wolfDistance(wolf.x, wolf.y, player.x, player.y);
-  const speed = (world.clock >= 0.58 && world.clock < 0.96) ? WOLF.nightSpeed : WOLF.speed;
 
   if (wolf.state === 'stalk') {
-    // Circle at a distance, closing slowly, until the howl is done.
-    const angle = Math.atan2(player.y - wolf.y, player.x - wolf.x) + 0.9;
+    // Circle at 220px: the target is a point on the 220 circle ahead of the
+    // wolf's current radial position, so the wolf orbits instead of cutting
+    // in toward the player. (The old target used the wolf-to-player angle
+    // +0.9, which points mostly AT the player: wolves spiralled in and bit
+    // through the campfire's protection during the stalk itself.)
+    const angle = Math.atan2(wolf.y - player.y, wolf.x - player.x) + 1.1;
     const targetX = player.x + Math.cos(angle) * 220;
     const targetY = player.y + Math.sin(angle) * 220;
-    moveToward(wolf, targetX, targetY, speed * 0.55, dt);
+    moveWolf(world, wolf, targetX, targetY, speed * 0.55, dt);
     if (wolf.stateTime <= 0) { wolf.state = 'hunt'; wolf.stateTime = 6 + Math.random() * 4; }
   } else if (wolf.state === 'hunt') {
-    // A player sheltering by the fire is not worth the burn: circle instead.
+    // A player sheltering by a burning fire or a lit torch is not worth the burn: circle instead.
     let sheltering = false;
     for (const fire of world.fires) {
-      if (wolfDistance(player.x, player.y, fire.x, fire.y) < 150) { sheltering = true; break; }
+      if (isFireLit(fire) && wolfDistance(player.x, player.y, fire.x, fire.y) < 150) { sheltering = true; break; }
+    }
+    if (!sheltering) {
+      for (const torch of world.torches) {
+        if (isTorchLit(torch) && wolfDistance(player.x, player.y, torch.x, torch.y) < 130) { sheltering = true; break; }
+      }
     }
     if (sheltering) {
       const angle = Math.atan2(wolf.y - player.y, wolf.x - player.x);
-      moveToward(wolf, player.x + Math.cos(angle) * 210, player.y + Math.sin(angle) * 210, speed * 0.7, dt);
+      moveWolf(world, wolf, player.x + Math.cos(angle) * 210, player.y + Math.sin(angle) * 210, speed * 0.7, dt);
     } else {
-      moveToward(wolf, player.x, player.y, speed, dt);
+      moveWolf(world, wolf, player.x, player.y, speed, dt);
     }
     if (distToPlayer < WOLF.attackRange && wolf.attackCooldown <= 0) {
       wolf.state = 'lunge';
@@ -66,7 +90,7 @@ export function stepWolf(world, wolf, dt) {
       wolf.stateTime = WOLF.howlSeconds;
     }
   } else if (wolf.state === 'lunge') {
-    moveToward(wolf, player.x, player.y, speed * 2.1, dt);
+    moveWolf(world, wolf, player.x, player.y, speed * 2.1, dt);
     if (distToPlayer < WOLF.attackRange + 6 && wolf.attackCooldown <= 0) {
       wolf.attackCooldown = WOLF.attackCooldown;
       player.health = Math.max(0, player.health - WOLF.damage);
@@ -90,8 +114,9 @@ export function stepWolf(world, wolf, dt) {
     if (wolf.stateTime <= 0 && wolf.state !== 'stalk') { wolf.state = 'hunt'; wolf.stateTime = 5; }
   }
 
-  // A wolf that wanders too close to a burning campfire keeps its distance.
+  // A wolf that wanders too close to a burning campfire or a lit torch keeps its distance.
   for (const fire of world.fires) {
+    if (!isFireLit(fire)) continue;
     const d = wolfDistance(wolf.x, wolf.y, fire.x, fire.y);
     if (d < 110) {
       const push = (110 - d) / 110;
@@ -99,16 +124,70 @@ export function stepWolf(world, wolf, dt) {
       wolf.y += ((wolf.y - fire.y) / (d || 1)) * push * speed * dt * 2;
     }
   }
+  for (const torch of world.torches) {
+    if (!isTorchLit(torch)) continue;
+    const d = wolfDistance(wolf.x, wolf.y, torch.x, torch.y);
+    if (d < 80) {
+      const push = (80 - d) / 80;
+      wolf.x += ((wolf.x - torch.x) / (d || 1)) * push * speed * dt * 2;
+      wolf.y += ((wolf.y - torch.y) / (d || 1)) * push * speed * dt * 2;
+    }
+  }
+  clampOutOfWalls(world, wolf);
   wolf.facing = player.x >= wolf.x ? 1 : -1;
   return 'alive';
 }
 
-function moveToward(wolf, tx, ty, speed, dt) {
+/** A wolf chewing a wall: damage on a cooldown, a hit flash, wood chips. */
+function chewWall(world, wolf, wall) {
+  if (wolf.attackCooldown > 0) return;
+  wolf.attackCooldown = WOLF.attackCooldown;
+  wall.health = Math.max(0, wall.health - WOLF.wallDamage);
+  wall.flash = 0.25;
+  if (world.particles) {
+    for (let i = 0; i < 6; i += 1) {
+      world.particles.push({
+        x: wall.x + (Math.random() - 0.5) * 20, y: wall.y + (Math.random() - 0.5) * 16,
+        vx: (Math.random() - 0.5) * 90, vy: (Math.random() - 0.5) * 90,
+        life: 0.4, maxLife: 0.4, colour: '#a9743c', size: 3,
+      });
+    }
+  }
+}
+
+/** Push a wolf out of any wall circle it overlaps, without chewing. */
+function clampOutOfWalls(world, wolf) {
+  for (const wall of world.walls) {
+    const blockDist = CRAFT.wallBlockRadius + WOLF.radius;
+    const d = Math.hypot(wolf.x - wall.x, wolf.y - wall.y);
+    if (d < blockDist) {
+      const push = blockDist - d;
+      wolf.x += ((wolf.x - wall.x) / (d || 1)) * push;
+      wolf.y += ((wolf.y - wall.y) / (d || 1)) * push;
+    }
+  }
+}
+
+/** Wall-aware movement: a wolf walks into a wall, stops at its face, and chews it. */
+function moveWolf(world, wolf, tx, ty, speed, dt) {
   const dx = tx - wolf.x;
   const dy = ty - wolf.y;
   const length = Math.hypot(dx, dy) || 1;
-  wolf.x += (dx / length) * speed * dt;
-  wolf.y += (dy / length) * speed * dt;
+  const step = speed * dt;
+  let nx = wolf.x + (dx / length) * step;
+  let ny = wolf.y + (dy / length) * step;
+  for (const wall of world.walls) {
+    const blockDist = CRAFT.wallBlockRadius + WOLF.radius;
+    const d = Math.hypot(nx - wall.x, ny - wall.y);
+    if (d < blockDist) {
+      const push = blockDist - d;
+      nx += ((nx - wall.x) / (d || 1)) * push;
+      ny += ((ny - wall.y) / (d || 1)) * push;
+      chewWall(world, wolf, wall);
+    }
+  }
+  wolf.x = nx;
+  wolf.y = ny;
 }
 
 /** How many wolves are on screen right now. */

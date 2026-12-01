@@ -1,5 +1,6 @@
 // The player: what they carry, what they have done, and what they are worth.
 import { PLAYER, SCORE } from './config.js';
+import { isFireLit } from './build.js';
 
 /** The player's score: gathering, wolves driven off, and days survived. */
 export function playerScore(world) {
@@ -20,10 +21,11 @@ export function playerStatus(world) {
   return 'Gather by day, survive by night.';
 }
 
-/** True when the player stands close enough to a campfire to feel warm. */
+/** True when the player stands close enough to a campfire that is still burning to feel warm. */
 export function playerNearFire(world) {
   const player = world.player;
   for (const fire of world.fires) {
+    if (!isFireLit(fire)) continue;
     const dx = fire.x - player.x;
     const dy = fire.y - player.y;
     if (dx * dx + dy * dy < PLAYER.fireWarmRadius * PLAYER.fireWarmRadius) return true;

@@ -1,6 +1,16 @@
 // Building and crafting: campfires, walls, workbenches and torches. Every build
 // spends gathered resources, and every structure answers a night danger.
-import { BUILD_COST, CRAFT } from './config.js';
+import { BUILD_COST, COOK, CRAFT } from './config.js';
+
+/** One rule for "is this fire still burning", shared by the world, the wolves, the player and the renderer. */
+export function isFireLit(fire) {
+  return fire.fuel > 0;
+}
+
+/** One rule for "is this torch still burning", shared the same way. */
+export function isTorchLit(torch) {
+  return torch.life > 0;
+}
 
 function canAfford(player, cost) {
   return player.wood >= cost.wood && player.stone >= cost.stone;
@@ -35,9 +45,36 @@ export function buildCampfireAt(world, x, y, free) {
   }
   if (tooCloseTo(world, x, y, 56)) { note(world, 'Too close to another structure.'); return false; }
   if (!free) payFor(player, BUILD_COST.campfire);
-  world.fires.push({ x, y, flicker: 0, radius: CRAFT.campfireLightRadius });
+  world.fires.push({
+    x, y, flicker: 0, radius: CRAFT.campfireLightRadius,
+    fuel: CRAFT.campfireBurnSeconds, maxFuel: CRAFT.campfireBurnSeconds, dead: false,
+  });
   player.builtCount += 1;
   note(world, 'Campfire built — its light holds the wolves back.');
+  return true;
+}
+
+/** Stoke the nearest campfire: wood becomes more burning time. Relights a fire that burned out. */
+export function refuelCampfire(world) {
+  const player = world.player;
+  let best = null;
+  let bestDist = COOK.cookRange;
+  for (const fire of world.fires) {
+    const d = Math.hypot(fire.x - player.x, fire.y - player.y);
+    if (d < bestDist) { bestDist = d; best = fire; }
+  }
+  if (!best) { note(world, 'Stand by a campfire to stoke it (X).'); return false; }
+  if (player.wood < CRAFT.refuelWoodCost) {
+    note(world, `Stoking needs ${CRAFT.refuelWoodCost} wood.`);
+    return false;
+  }
+  player.wood -= CRAFT.refuelWoodCost;
+  const wasOut = !isFireLit(best);
+  best.fuel = Math.min(best.maxFuel, best.fuel + CRAFT.refuelSeconds);
+  best.dead = false;
+  note(world, wasOut
+    ? 'Fire relit — its light holds the wolves back again.'
+    : `Stoked the fire (+${CRAFT.refuelSeconds}s of light).`);
   return true;
 }
 
@@ -50,7 +87,7 @@ export function buildWallAt(world, x, y) {
   }
   if (tooCloseTo(world, x, y, 44)) { note(world, 'Too close to another structure.'); return false; }
   payFor(player, BUILD_COST.wall);
-  world.walls.push({ x, y, health: CRAFT.wallHealth, maxHealth: CRAFT.wallHealth });
+  world.walls.push({ x, y, health: CRAFT.wallHealth, maxHealth: CRAFT.wallHealth, flash: 0 });
   player.builtCount += 1;
   note(world, 'Wooden wall raised.');
   return true;
@@ -81,7 +118,7 @@ export function lightTorchAt(world, x, y) {
   }
   if (tooCloseTo(world, x, y, 40)) { note(world, 'Too close to another structure.'); return false; }
   player.torches -= 1;
-  world.torches.push({ x, y, radius: CRAFT.torchLightRadius, life: 120 });
+  world.torches.push({ x, y, radius: CRAFT.torchLightRadius, life: CRAFT.torchBurnSeconds });
   note(world, 'Torch planted — it burns for two minutes.');
   return true;
 }

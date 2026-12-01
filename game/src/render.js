@@ -1,6 +1,7 @@
 // All drawing for Emberwild: the world, its creatures and structures, the
 // day-night light, the HUD, and the title and game-over screens.
 import { BUILD_COST, CRAFT, PLAYER, VIEW_HEIGHT, VIEW_WIDTH, WORLD_HEIGHT, WORLD_WIDTH } from './config.js';
+import { isFireLit, isTorchLit } from './build.js';
 import { darknessLevel, isNight } from './world.js';
 import { inventorySlots, playerScore, playerStatus } from './player.js';
 import { makeSeededRandom } from './random.js';
@@ -211,12 +212,18 @@ function drawWall(ctx, wall, camera) {
   ctx.fillRect(x - 24, y - 30, 48, 5);
   ctx.fillStyle = ratio > 0.5 ? '#7ddb6a' : '#ff9f43';
   ctx.fillRect(x - 24, y - 30, 48 * ratio, 5);
+  if (wall.flash > 0) {
+    // Hit flash: the wall blinks white for a beat while a wolf chews it.
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.fillRect(x - 24, y - 22, 48, 34);
+  }
 }
 
 function drawCampfire(ctx, fire, camera, time) {
   const x = fire.x - camera.x;
   const y = fire.y - camera.y;
-  const flicker = Math.sin(time * 9 + fire.x) * 2 + Math.sin(time * 13) * 1.5;
+  const lit = isFireLit(fire);
+  const flicker = lit ? Math.sin(time * 9 + fire.x) * 2 + Math.sin(time * 13) * 1.5 : 0;
   ctx.fillStyle = '#6e6e6e';
   for (let i = 0; i < 6; i += 1) {
     const angle = (i / 6) * Math.PI * 2;
@@ -224,27 +231,44 @@ function drawCampfire(ctx, fire, camera, time) {
     ctx.arc(x + Math.cos(angle) * 15, y + Math.sin(angle) * 10, 6, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.fillStyle = '#ff9f1c';
-  ctx.beginPath();
-  ctx.moveTo(x - 11, y + 4);
-  ctx.quadraticCurveTo(x - 6, y - 22 - flicker, x, y - 26 - flicker);
-  ctx.quadraticCurveTo(x + 6, y - 22 - flicker, x + 11, y + 4);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#ffe66d';
-  ctx.beginPath();
-  ctx.moveTo(x - 6, y + 4);
-  ctx.quadraticCurveTo(x - 3, y - 12 - flicker, x, y - 15 - flicker);
-  ctx.quadraticCurveTo(x + 3, y - 12 - flicker, x + 6, y + 4);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#fff';
+  if (lit) {
+    ctx.fillStyle = '#ff9f1c';
+    ctx.beginPath();
+    ctx.moveTo(x - 11, y + 4);
+    ctx.quadraticCurveTo(x - 6, y - 22 - flicker, x, y - 26 - flicker);
+    ctx.quadraticCurveTo(x + 6, y - 22 - flicker, x + 11, y + 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ffe66d';
+    ctx.beginPath();
+    ctx.moveTo(x - 6, y + 4);
+    ctx.quadraticCurveTo(x - 3, y - 12 - flicker, x, y - 15 - flicker);
+    ctx.quadraticCurveTo(x + 3, y - 12 - flicker, x + 6, y + 4);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // Burned out: cold stones and a thin wisp of smoke, no flame.
+    ctx.strokeStyle = 'rgba(200,200,200,0.5)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 4);
+    ctx.quadraticCurveTo(x + 4, y - 16, x - 2, y - 26);
+    ctx.stroke();
+  }
+  // Fuel bar above the fire, so a dying fire reads at a glance.
+  const fuelRatio = Math.max(0, fire.fuel / fire.maxFuel);
+  ctx.fillStyle = '#333';
+  ctx.fillRect(x - 24, y - 44, 48, 5);
+  ctx.fillStyle = fuelRatio > 0.35 ? '#ffb347' : '#ff5a3c';
+  ctx.fillRect(x - 24, y - 44, 48 * fuelRatio, 5);
+  ctx.fillStyle = lit ? '#fff' : '#999';
   ctx.font = 'bold 12px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('CAMPFIRE', x, y + 32);
+  ctx.fillText(lit ? 'CAMPFIRE' : 'CAMPFIRE OUT', x, y + 32);
 }
 
 function drawTorch(ctx, torch, camera, time) {
+  if (!isTorchLit(torch)) return; // A spent torch is removed by the world; never draw a dead one.
   const x = torch.x - camera.x;
   const y = torch.y - camera.y;
   ctx.fillStyle = '#6b4a26';
@@ -401,8 +425,12 @@ function drawNightLight(ctx, world, camera) {
   lctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
   lctx.globalCompositeOperation = 'destination-out';
   const holes = [];
-  for (const fire of world.fires) holes.push({ x: fire.x - camera.x, y: fire.y - camera.y, r: fire.radius });
-  for (const torch of world.torches) holes.push({ x: torch.x - camera.x, y: torch.y - camera.y, r: torch.radius });
+  for (const fire of world.fires) {
+    if (isFireLit(fire)) holes.push({ x: fire.x - camera.x, y: fire.y - camera.y, r: fire.radius });
+  }
+  for (const torch of world.torches) {
+    if (isTorchLit(torch)) holes.push({ x: torch.x - camera.x, y: torch.y - camera.y, r: torch.radius });
+  }
   holes.push({ x: world.player.x - camera.x, y: world.player.y - camera.y, r: 110 });
   for (const hole of holes) {
     const gradient = lctx.createRadialGradient(hole.x, hole.y, 10, hole.x, hole.y, hole.r);
@@ -419,6 +447,7 @@ function drawNightLight(ctx, world, camera) {
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (const fire of world.fires) {
+    if (!isFireLit(fire)) continue;
     const x = fire.x - camera.x;
     const y = fire.y - camera.y;
     const gradient = ctx.createRadialGradient(x, y, 8, x, y, 150);
@@ -500,18 +529,19 @@ export function drawHud(ctx, world, screen) {
     ctx.fillText(`× ${slot.count}`, x + 32, barY + 42);
   });
   // Build menu, bottom left.
-  drawPanel(ctx, 12, VIEW_HEIGHT - 166, 268, 154);
+  drawPanel(ctx, 12, VIEW_HEIGHT - 184, 268, 172);
   ctx.fillStyle = '#ffd166';
   ctx.font = 'bold 14px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('BUILD  (stand near, press key)', 24, VIEW_HEIGHT - 144);
+  ctx.fillText('BUILD  (stand near, press key)', 24, VIEW_HEIGHT - 162);
   ctx.fillStyle = '#fff';
   ctx.font = '13px sans-serif';
-  ctx.fillText(`[1] Campfire — ${BUILD_COST.campfire.wood} wood ${BUILD_COST.campfire.stone} stone`, 24, VIEW_HEIGHT - 122);
-  ctx.fillText(`[2] Wall — ${BUILD_COST.wall.wood} wood`, 24, VIEW_HEIGHT - 102);
-  ctx.fillText(`[3] Workbench — ${BUILD_COST.workbench.wood} wood ${BUILD_COST.workbench.stone} stone`, 24, VIEW_HEIGHT - 82);
-  ctx.fillText('[4] Craft torch (at bench)   [5] Plant torch', 24, VIEW_HEIGHT - 62);
-  ctx.fillText('[C] Cook meal (2 berries, at fire)   [G] Eat meal', 24, VIEW_HEIGHT - 42);
+  ctx.fillText(`[1] Campfire — ${BUILD_COST.campfire.wood} wood ${BUILD_COST.campfire.stone} stone`, 24, VIEW_HEIGHT - 142);
+  ctx.fillText(`[2] Wall — ${BUILD_COST.wall.wood} wood`, 24, VIEW_HEIGHT - 122);
+  ctx.fillText(`[3] Workbench — ${BUILD_COST.workbench.wood} wood ${BUILD_COST.workbench.stone} stone`, 24, VIEW_HEIGHT - 102);
+  ctx.fillText('[4] Craft torch (at bench)   [5] Plant torch', 24, VIEW_HEIGHT - 82);
+  ctx.fillText('[C] Cook meal (2 berries, at fire)   [G] Eat meal', 24, VIEW_HEIGHT - 62);
+  ctx.fillText(`[X] Stoke fire (${CRAFT.refuelWoodCost} wood, +${CRAFT.refuelSeconds}s)`, 24, VIEW_HEIGHT - 42);
   ctx.fillText('[E] Gather / attack   [F] Eat berries', 24, VIEW_HEIGHT - 22);
   // Log, bottom right.
   ctx.textAlign = 'right';
@@ -579,7 +609,7 @@ export function drawTitle(ctx, world) {
   ctx.fillStyle = '#fff';
   ctx.font = '16px sans-serif';
   ctx.fillText('WASD / arrows — move      Mouse / E — gather & fight', VIEW_WIDTH / 2, 360);
-  ctx.fillText('1 campfire · 2 wall · 3 workbench · 4 craft torch · 5 plant torch · C cook · G eat meal · F eat', VIEW_WIDTH / 2, 388);
+  ctx.fillText('1 campfire · 2 wall · 3 workbench · 4 craft torch · 5 plant torch · C cook · G eat meal · F eat · X stoke fire', VIEW_WIDTH / 2, 388);
   ctx.fillStyle = '#ffe66d';
   ctx.font = 'bold 22px sans-serif';
   ctx.fillText('Click or press Enter to begin', VIEW_WIDTH / 2, 452);

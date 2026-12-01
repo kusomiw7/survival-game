@@ -36,6 +36,7 @@ export const WOLF = {
   attackCooldown: 0.9,
   sightRange: 560,
   howlSeconds: 3,
+  wallDamage: 12,
 };
 
 export const GATHER = {
@@ -59,6 +60,11 @@ export const CRAFT = {
   torchLightRadius: 190,
   campfireLightRadius: 260,
   wallHealth: 60,
+  wallBlockRadius: 24,
+  campfireBurnSeconds: 65,
+  refuelWoodCost: 2,
+  refuelSeconds: 30,
+  torchBurnSeconds: 120,
   campfireHealSeconds: 1,
   berriesHealHunger: 34,
   berriesHealHealth: 6,
