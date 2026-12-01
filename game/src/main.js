@@ -50,13 +50,16 @@ function tick(time) {
     if (startPressed(input)) {
       // Start from a fresh world: the title scene idles the simulation (and
       // burns the starter campfire's fuel), so it must not become the game.
+      // Clear any queued one-shots too: a Space pressed on the title screen
+      // must not dodge on the very first gameplay frame.
+      consumeOneShots(input);
       resetWorld(world);
       screen = SCREEN_PLAY;
       announce('Playing Emberwild. Gather by day, survive the night.');
     }
     accumulator += dt;
     while (accumulator >= STEP) {
-      stepWorld(world, STEP, { mx: 0, my: 0, gather: false, attack: false, build: null, eat: false, cook: false, eatMeal: false, refuel: false, reinforce: false, shelter: false, aimX: world.player.x, aimY: world.player.y }, DAY_LENGTH_SECONDS);
+      stepWorld(world, STEP, { mx: 0, my: 0, gather: false, attack: false, build: null, eat: false, cook: false, eatMeal: false, refuel: false, reinforce: false, shelter: false, aimX: world.player.x, aimY: world.player.y, dodge: false }, DAY_LENGTH_SECONDS);
       accumulator -= STEP;
     }
   } else if (screen === SCREEN_PLAY) {
@@ -81,7 +84,18 @@ function tick(time) {
         frameInput.reinforce = false;
         frameInput.shelter = false;
         frameInput.beacon = false;
+        frameInput.repair = false;
+        frameInput.craftRod = false;
+        frameInput.fish = false;
+        frameInput.cookFish = false;
+        frameInput.dodge = false;
         frameInput.craft = false;
+        frameInput.upgradeBench = false;
+        frameInput.craftAxe = false;
+        frameInput.craftArmor = false;
+        frameInput.buildWatchtower = false;
+        frameInput.buildTrap = false;
+        frameInput.farm = false;
         consumeOneShots(input);
         consumed = true;
       }
@@ -118,9 +132,14 @@ if (shotName) {
   screen = staged.screen;
   drawFrame();
   window.__emberwildReady = true;
+  window.__emberwildReplay = staged.replay || null;
 } else {
   stageTitle(world);
   screen = SCREEN_TITLE;
   announce('Emberwild. Click or press Enter to begin.');
+  // Debug hook for the browser playtest pilot: it reads live game state
+  // and plays with real keys. Harmless in normal play.
+  window.__emberwildWorld = world;
+  window.__emberwildInput = input;
   requestAnimationFrame(tick);
 }

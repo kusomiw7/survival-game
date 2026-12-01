@@ -6,6 +6,7 @@ import { buildCampfireAt, buildWallAt, isFireLit, isTorchLit, refuelCampfire, li
 import { cookMeal, playerNearCampfire } from '../game/src/cooking.js';
 import { playerNearFire } from '../game/src/player.js';
 import { pollWorldInput, consumeOneShots } from '../game/src/input.js';
+import { zoneAt, ZONE_EMBERWOOD } from '../game/src/zones.js';
 
 let passed = 0;
 let failed = 0;
@@ -243,18 +244,36 @@ console.log('8. full day/night sim');
   const pilot = (w) => {
     const p = w.player;
     if (isNight(w)) {
+      // Night: stand by the fire if there is one, and FIGHT BACK — a wolf
+      // that winds up within axe range gets hit. A passive pilot standing
+      // in the open is shredded (the lunge carries through the fire's
+      // push); the v3-era survival rule is that the player fights, the
+      // fire and walls only slow the pack down. This mirrors the
+      // adversarial-v3 pilot, which survives three nights this way.
+      let best = null; let bd = Infinity;
+      for (const wolf of w.wolves) {
+        const d = Math.hypot(wolf.x - p.x, wolf.y - p.y);
+        if (d < bd) { bd = d; best = wolf; }
+      }
       const fire = w.fires.find((f) => isFireLit(f));
       if (fire) {
         const dx = fire.x - p.x; const dy = fire.y - p.y;
         const d = Math.hypot(dx, dy) || 1;
-        if (d > 60) return { mx: dx / d, my: dy / d, gather: false, attack: false, build: null, eat: false, cook: false, eatMeal: false, refuel: false, aimX: p.x, aimY: p.y };
-        return { mx: 0, my: 0, gather: false, attack: false, build: null, eat: p.hunger < 40, cook: p.berries >= 4, eatMeal: p.meals > 0 && p.hunger < 50, refuel: fire.fuel < 25 && p.wood >= 2, aimX: p.x, aimY: p.y };
+        if (d > 60) return { mx: dx / d, my: dy / d, gather: false, attack: bd < 110, build: null, eat: false, cook: false, eatMeal: false, refuel: false, aimX: best ? best.x : p.x, aimY: best ? best.y : p.y };
+        return { mx: 0, my: 0, gather: false, attack: bd < 110, build: null, eat: p.hunger < 40, cook: p.berries >= 4, eatMeal: p.meals > 0 && p.hunger < 50, refuel: fire.fuel < 25 && p.wood >= 2, aimX: best ? best.x : p.x, aimY: best ? best.y : p.y };
       }
-      return idleInput(w);
+      return { mx: 0, my: 0, gather: false, attack: bd < 110, build: null, eat: p.hunger < 40, cook: false, eatMeal: p.meals > 0 && p.hunger < 50, refuel: false, aimX: best ? best.x : p.x, aimY: best ? best.y : p.y };
     }
+    // Day: gather the nearest node in the Emberwood. The v10 world has
+    // hazards — the deep Mire poisons, the Ridge freezes — so a gatherer
+    // that chases the nearest node anywhere on the map walks into the fog
+    // and dies. A real player reads the warning and stays in the forest;
+    // this pilot does the same. If no Emberwood node is up, it waits for
+    // regrow instead of roaming into a hazard.
     let best = null; let bestDist = Infinity;
     for (const t of [...w.trees, ...w.rocks, ...w.bushes]) {
       if (t.hitsLeft <= 0) continue;
+      if (zoneAt(t.x, t.y) !== ZONE_EMBERWOOD) continue;
       const d = Math.hypot(t.x - p.x, t.y - p.y);
       if (d < bestDist) { bestDist = d; best = t; }
     }
@@ -262,10 +281,16 @@ console.log('8. full day/night sim');
     const dx = best.x - p.x; const dy = best.y - p.y;
     const len = Math.hypot(dx, dy) || 1;
     const inRange = bestDist < PLAYER.gatherRange;
+    // Build order: a campfire first (its light holds the wolves back at
+    // night — the night branch below stands by it), then walls. Without
+    // the fire the pilot stands in the open and the pack shreds it; that
+    // is the v3-era survival rule, not a v10 regression.
+    const build = w.fires.length === 0 && p.wood >= 5 && p.stone >= 3 ? 'campfire'
+      : p.wood >= 9 && w.walls.length < 2 ? 'wall' : null;
     return {
       mx: inRange ? 0 : dx / len, my: inRange ? 0 : dy / len,
       gather: inRange, attack: false,
-      build: p.wood >= 9 && w.walls.length < 2 ? 'wall' : null,
+      build,
       eat: false, cook: false, eatMeal: false, refuel: false,
       aimX: best.x, aimY: best.y,
     };

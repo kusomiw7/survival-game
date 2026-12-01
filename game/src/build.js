@@ -199,7 +199,8 @@ export function buildWorkbenchAt(world, x, y) {
   if (world.workbenches.length >= 2) { note(world, 'Two workbenches are plenty.'); return false; }
   if (tooCloseTo(world, x, y, 60)) { note(world, 'Too close to another structure.'); return false; }
   payFor(player, BUILD_COST.workbench);
-  world.workbenches.push({ x, y });
+  // v10: a new bench starts at tier 1; key 6 upgrades it (T2, then T3).
+  world.workbenches.push({ x, y, tier: 1 });
   player.builtCount += 1;
   note(world, 'Workbench built — press 4 near it to craft a torch.');
   return true;

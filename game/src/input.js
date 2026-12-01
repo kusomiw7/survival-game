@@ -20,6 +20,18 @@ export function createInput(canvas) {
     reinforceRequest: false,
     shelterRequest: false,
     beaconRequest: false,
+    repairRequest: false,
+    craftRodRequest: false,
+    fishRequest: false,
+    cookFishRequest: false,
+    dodgeRequest: false,
+    // v10: equipment, base upgrades.
+    upgradeBenchRequest: false,
+    craftAxeRequest: false,
+    craftArmorRequest: false,
+    buildWatchtowerRequest: false,
+    buildTrapRequest: false,
+    farmRequest: false,
     restartRequest: false,
     startRequest: false,
     craftRequest: false,
@@ -46,6 +58,17 @@ export function createInput(canvas) {
     else if (key === 'z') input.reinforceRequest = true;
     else if (key === 'b') input.shelterRequest = true;
     else if (key === 'v') input.beaconRequest = true;
+    else if (key === 'h') input.repairRequest = true;
+    else if (key === 'j') input.craftRodRequest = true;
+    else if (key === 'q') input.fishRequest = true;
+    else if (key === 'k') input.cookFishRequest = true;
+    else if (key === ' ') input.dodgeRequest = true;
+    else if (key === '6') input.upgradeBenchRequest = true;
+    else if (key === '7') input.craftAxeRequest = true;
+    else if (key === '8') input.craftArmorRequest = true;
+    else if (key === '9') input.buildWatchtowerRequest = true;
+    else if (key === '0') input.buildTrapRequest = true;
+    else if (key === 'u') input.farmRequest = true;
     else if (key === 'r') input.restartRequest = true;
     else if (key === 'Enter') input.startRequest = true;
   });
@@ -106,7 +129,18 @@ export function pollWorldInput(input, camera, world) {
     reinforce: input.reinforceRequest,
     shelter: input.shelterRequest,
     beacon: input.beaconRequest,
+    repair: input.repairRequest,
+    craftRod: input.craftRodRequest,
+    fish: input.fishRequest,
+    cookFish: input.cookFishRequest,
+    dodge: input.dodgeRequest,
     craft: input.craftRequest,
+    upgradeBench: input.upgradeBenchRequest,
+    craftAxe: input.craftAxeRequest,
+    craftArmor: input.craftArmorRequest,
+    buildWatchtower: input.buildWatchtowerRequest,
+    buildTrap: input.buildTrapRequest,
+    farm: input.farmRequest,
     aimX, aimY,
   };
   return gathered;
@@ -122,7 +156,18 @@ export function consumeOneShots(input) {
   input.reinforceRequest = false;
   input.shelterRequest = false;
   input.beaconRequest = false;
+  input.repairRequest = false;
+  input.craftRodRequest = false;
+  input.fishRequest = false;
+  input.cookFishRequest = false;
+  input.dodgeRequest = false;
   input.craftRequest = false;
+  input.upgradeBenchRequest = false;
+  input.craftAxeRequest = false;
+  input.craftArmorRequest = false;
+  input.buildWatchtowerRequest = false;
+  input.buildTrapRequest = false;
+  input.farmRequest = false;
   input.clicked = false;
 }
 

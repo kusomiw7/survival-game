@@ -1,0 +1,1093 @@
+{
+  "1-cover.jpg": {
+    "seed": 7,
+    "steps": 28340,
+    "seconds": 472.3,
+    "timeAway": 100.6,
+    "victory": true,
+    "fullVictory": true,
+    "beaconCompleted": true,
+    "ashlordDefeated": true,
+    "gameOver": false,
+    "stalled": false,
+    "day": 6,
+    "clock": 0,
+    "repairs": 0,
+    "recoveries": 2,
+    "fishMode": "day",
+    "combatMode": "tactical",
+    "campaign": "full",
+    "equipment": "max",
+    "trapMode": "heavy",
+    "farmMode": "some",
+    "watchtowerMode": "some",
+    "dodges": 28,
+    "counterattacks": 25,
+    "bitesTaken": 13,
+    "biteDamage": 141.8,
+    "dodgeHungerSpent": 56,
+    "bossTtk": 9.4,
+    "bossDamageTaken": 18,
+    "fishCaught": true,
+    "fishMealsCooked": 1,
+    "actions": [
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "build-workbench",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "craft-rod",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 11.3,
+        "day": 1,
+        "clock": 0.2,
+        "action": "catch-fish",
+        "wood": 14,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 13.9,
+        "day": 1,
+        "clock": 0.22,
+        "action": "cook-fish-meal",
+        "wood": 14,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 23.8,
+        "day": 1,
+        "clock": 0.33,
+        "action": "build-wall",
+        "wood": 39,
+        "stone": 12,
+        "hp": 100
+      },
+      {
+        "t": 42.4,
+        "day": 1,
+        "clock": 0.52,
+        "action": "build-shelter",
+        "wood": 52,
+        "stone": 27,
+        "hp": 100
+      },
+      {
+        "t": 43.2,
+        "day": 1,
+        "clock": 0.53,
+        "action": "reinforce-wall",
+        "wood": 52,
+        "stone": 24,
+        "hp": 100
+      },
+      {
+        "t": 44,
+        "day": 1,
+        "clock": 0.54,
+        "action": "cook-meal",
+        "wood": 52,
+        "stone": 18,
+        "hp": 100
+      },
+      {
+        "t": 48.7,
+        "day": 1,
+        "clock": 0.59,
+        "action": "stoke-fire",
+        "wood": 64,
+        "stone": 18,
+        "hp": 100
+      },
+      {
+        "t": 70,
+        "day": 1,
+        "clock": 0.81,
+        "action": "stoke-fire",
+        "wood": 62,
+        "stone": 18,
+        "hp": 100
+      },
+      {
+        "t": 185.7,
+        "day": 3,
+        "clock": 0.01,
+        "action": "build-beacon",
+        "wood": 319,
+        "stone": 9,
+        "hp": 98
+      },
+      {
+        "t": 240,
+        "day": 3,
+        "clock": 0.58,
+        "action": "light-beacon",
+        "wood": 319,
+        "stone": 9,
+        "hp": 100
+      },
+      {
+        "t": 256.7,
+        "day": 3,
+        "clock": 0.75,
+        "action": "stoke-beacon",
+        "wood": 315,
+        "stone": 9,
+        "hp": 88
+      },
+      {
+        "t": 270,
+        "day": 3,
+        "clock": 0.89,
+        "action": "stoke-beacon",
+        "wood": 313,
+        "stone": 9,
+        "hp": 80
+      },
+      {
+        "t": 288.1,
+        "day": 4,
+        "clock": 0.08,
+        "action": "ore-expedition-done",
+        "wood": 311,
+        "stone": 9,
+        "hp": 66
+      },
+      {
+        "t": 292.7,
+        "day": 4,
+        "clock": 0.13,
+        "action": "upgrade-bench",
+        "wood": 311,
+        "stone": 9,
+        "hp": 66
+      },
+      {
+        "t": 292.7,
+        "day": 4,
+        "clock": 0.13,
+        "action": "craft-iron-axe",
+        "wood": 297,
+        "stone": 5,
+        "hp": 66
+      },
+      {
+        "t": 292.7,
+        "day": 4,
+        "clock": 0.13,
+        "action": "craft-steel-axe",
+        "wood": 294,
+        "stone": 5,
+        "hp": 66
+      },
+      {
+        "t": 292.7,
+        "day": 4,
+        "clock": 0.13,
+        "action": "craft-leather-armor",
+        "wood": 290,
+        "stone": 5,
+        "hp": 66
+      },
+      {
+        "t": 292.7,
+        "day": 4,
+        "clock": 0.13,
+        "action": "craft-iron-armor",
+        "wood": 288,
+        "stone": 5,
+        "hp": 66
+      },
+      {
+        "t": 294.9,
+        "day": 4,
+        "clock": 0.15,
+        "action": "build-trap",
+        "wood": 288,
+        "stone": 5,
+        "hp": 66
+      },
+      {
+        "t": 298.2,
+        "day": 4,
+        "clock": 0.19,
+        "action": "build-trap",
+        "wood": 280,
+        "stone": 4,
+        "hp": 66
+      },
+      {
+        "t": 299,
+        "day": 4,
+        "clock": 0.19,
+        "action": "build-farm",
+        "wood": 276,
+        "stone": 2,
+        "hp": 66
+      },
+      {
+        "t": 301.6,
+        "day": 4,
+        "clock": 0.22,
+        "action": "build-farm",
+        "wood": 272,
+        "stone": 3,
+        "hp": 66
+      },
+      {
+        "t": 302,
+        "day": 4,
+        "clock": 0.23,
+        "action": "plant-farm",
+        "wood": 268,
+        "stone": 1,
+        "hp": 66
+      },
+      {
+        "t": 305,
+        "day": 4,
+        "clock": 0.26,
+        "action": "build-watchtower",
+        "wood": 268,
+        "stone": 4,
+        "hp": 66
+      },
+      {
+        "t": 305.1,
+        "day": 4,
+        "clock": 0.26,
+        "action": "stoke-fire",
+        "wood": 262,
+        "stone": 0,
+        "hp": 66
+      },
+      {
+        "t": 336,
+        "day": 4,
+        "clock": 0.58,
+        "action": "light-beacon",
+        "wood": 256,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 361,
+        "day": 4,
+        "clock": 0.84,
+        "action": "stoke-beacon",
+        "wood": 252,
+        "stone": 0,
+        "hp": 86
+      },
+      {
+        "t": 370,
+        "day": 4,
+        "clock": 0.93,
+        "action": "stoke-fire",
+        "wood": 253,
+        "stone": 0,
+        "hp": 81
+      },
+      {
+        "t": 399,
+        "day": 5,
+        "clock": 0.24,
+        "action": "harvest-farm",
+        "wood": 249,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 441.4,
+        "day": 5,
+        "clock": 0.68,
+        "action": "light-beacon",
+        "wood": 247,
+        "stone": 0,
+        "hp": 82
+      },
+      {
+        "t": 450.2,
+        "day": 5,
+        "clock": 0.77,
+        "action": "stoke-fire",
+        "wood": 243,
+        "stone": 0,
+        "hp": 67
+      },
+      {
+        "t": 466.4,
+        "day": 5,
+        "clock": 0.94,
+        "action": "stoke-beacon",
+        "wood": 241,
+        "stone": 0,
+        "hp": 88
+      }
+    ],
+    "player": {
+      "hp": 100,
+      "hunger": 82,
+      "wood": 237,
+      "stone": 0,
+      "berries": 6,
+      "fish": 0,
+      "hasRod": true,
+      "meals": 2,
+      "wolvesSlain": 42,
+      "axeTier": "steel",
+      "armorTier": "iron",
+      "ore": 2,
+      "hides": 43,
+      "herbs": 0,
+      "exertion": 77,
+      "oreGathered": 22,
+      "herbsGathered": 0,
+      "trapsTriggered": 3,
+      "farmHarvests": 2
+    },
+    "beacon": {
+      "hp": 120,
+      "fuel": 33,
+      "signal": 0,
+      "lit": false,
+      "signalDone": true
+    },
+    "walls": 3,
+    "wallHp": 198,
+    "watchtowers": 1,
+    "traps": 3,
+    "farms": 2,
+    "benchTier": 3
+  },
+  "2-expedition.jpg": {
+    "seed": 7,
+    "steps": 17022,
+    "seconds": 283.7,
+    "timeAway": 72.8,
+    "victory": false,
+    "fullVictory": false,
+    "beaconCompleted": true,
+    "ashlordDefeated": false,
+    "gameOver": false,
+    "stalled": false,
+    "day": 4,
+    "clock": 0.04,
+    "repairs": 0,
+    "recoveries": 1,
+    "fishMode": "day",
+    "combatMode": "tactical",
+    "campaign": "full",
+    "equipment": "max",
+    "trapMode": "heavy",
+    "farmMode": "some",
+    "watchtowerMode": "some",
+    "dodges": 16,
+    "counterattacks": 14,
+    "bitesTaken": 5,
+    "biteDamage": 61,
+    "dodgeHungerSpent": 32,
+    "bossTtk": null,
+    "bossDamageTaken": 0,
+    "fishCaught": true,
+    "fishMealsCooked": 1,
+    "actions": [
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "build-workbench",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "craft-rod",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 11.3,
+        "day": 1,
+        "clock": 0.2,
+        "action": "catch-fish",
+        "wood": 14,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 13.9,
+        "day": 1,
+        "clock": 0.22,
+        "action": "cook-fish-meal",
+        "wood": 14,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 23.8,
+        "day": 1,
+        "clock": 0.33,
+        "action": "build-wall",
+        "wood": 39,
+        "stone": 12,
+        "hp": 100
+      },
+      {
+        "t": 42.4,
+        "day": 1,
+        "clock": 0.52,
+        "action": "build-shelter",
+        "wood": 52,
+        "stone": 27,
+        "hp": 100
+      },
+      {
+        "t": 43.2,
+        "day": 1,
+        "clock": 0.53,
+        "action": "reinforce-wall",
+        "wood": 52,
+        "stone": 24,
+        "hp": 100
+      },
+      {
+        "t": 44,
+        "day": 1,
+        "clock": 0.54,
+        "action": "cook-meal",
+        "wood": 52,
+        "stone": 18,
+        "hp": 100
+      },
+      {
+        "t": 48.7,
+        "day": 1,
+        "clock": 0.59,
+        "action": "stoke-fire",
+        "wood": 64,
+        "stone": 18,
+        "hp": 100
+      },
+      {
+        "t": 70,
+        "day": 1,
+        "clock": 0.81,
+        "action": "stoke-fire",
+        "wood": 62,
+        "stone": 18,
+        "hp": 100
+      },
+      {
+        "t": 185.7,
+        "day": 3,
+        "clock": 0.01,
+        "action": "build-beacon",
+        "wood": 319,
+        "stone": 9,
+        "hp": 98
+      },
+      {
+        "t": 240,
+        "day": 3,
+        "clock": 0.58,
+        "action": "light-beacon",
+        "wood": 319,
+        "stone": 9,
+        "hp": 100
+      },
+      {
+        "t": 256.7,
+        "day": 3,
+        "clock": 0.75,
+        "action": "stoke-beacon",
+        "wood": 315,
+        "stone": 9,
+        "hp": 88
+      },
+      {
+        "t": 270,
+        "day": 3,
+        "clock": 0.89,
+        "action": "stoke-beacon",
+        "wood": 313,
+        "stone": 9,
+        "hp": 80
+      }
+    ],
+    "player": {
+      "hp": 66,
+      "hunger": 65,
+      "wood": 311,
+      "stone": 9,
+      "berries": 2,
+      "fish": 0,
+      "hasRod": true,
+      "meals": 0,
+      "wolvesSlain": 27,
+      "axeTier": "stone",
+      "armorTier": "none",
+      "ore": 2,
+      "hides": 29,
+      "herbs": 0,
+      "exertion": 84,
+      "oreGathered": 2,
+      "herbsGathered": 0,
+      "trapsTriggered": 0,
+      "farmHarvests": 0
+    },
+    "beacon": {
+      "hp": 120,
+      "fuel": 29,
+      "signal": 0,
+      "lit": false,
+      "signalDone": false
+    },
+    "walls": 3,
+    "wallHp": 288,
+    "watchtowers": 0,
+    "traps": 0,
+    "farms": 0,
+    "benchTier": 1
+  },
+  "3-boss.jpg": {
+    "seed": 7,
+    "steps": 26161,
+    "seconds": 436,
+    "timeAway": 89.4,
+    "victory": false,
+    "fullVictory": false,
+    "beaconCompleted": true,
+    "ashlordDefeated": false,
+    "gameOver": false,
+    "stalled": false,
+    "day": 5,
+    "clock": 0.62,
+    "repairs": 0,
+    "recoveries": 1,
+    "fishMode": "day",
+    "combatMode": "tactical",
+    "campaign": "full",
+    "equipment": "max",
+    "trapMode": "heavy",
+    "farmMode": "some",
+    "watchtowerMode": "some",
+    "dodges": 22,
+    "counterattacks": 19,
+    "bitesTaken": 8,
+    "biteDamage": 87.4,
+    "dodgeHungerSpent": 44,
+    "bossTtk": null,
+    "bossDamageTaken": 0,
+    "fishCaught": true,
+    "fishMealsCooked": 1,
+    "actions": [
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "build-workbench",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "craft-rod",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 11.3,
+        "day": 1,
+        "clock": 0.2,
+        "action": "catch-fish",
+        "wood": 14,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 13.9,
+        "day": 1,
+        "clock": 0.22,
+        "action": "cook-fish-meal",
+        "wood": 14,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 23.8,
+        "day": 1,
+        "clock": 0.33,
+        "action": "build-wall",
+        "wood": 39,
+        "stone": 12,
+        "hp": 100
+      },
+      {
+        "t": 42.4,
+        "day": 1,
+        "clock": 0.52,
+        "action": "build-shelter",
+        "wood": 52,
+        "stone": 27,
+        "hp": 100
+      },
+      {
+        "t": 43.2,
+        "day": 1,
+        "clock": 0.53,
+        "action": "reinforce-wall",
+        "wood": 52,
+        "stone": 24,
+        "hp": 100
+      },
+      {
+        "t": 44,
+        "day": 1,
+        "clock": 0.54,
+        "action": "cook-meal",
+        "wood": 52,
+        "stone": 18,
+        "hp": 100
+      },
+      {
+        "t": 48.7,
+        "day": 1,
+        "clock": 0.59,
+        "action": "stoke-fire",
+        "wood": 64,
+        "stone": 18,
+        "hp": 100
+      },
+      {
+        "t": 70,
+        "day": 1,
+        "clock": 0.81,
+        "action": "stoke-fire",
+        "wood": 62,
+        "stone": 18,
+        "hp": 100
+      },
+      {
+        "t": 185.7,
+        "day": 3,
+        "clock": 0.01,
+        "action": "build-beacon",
+        "wood": 319,
+        "stone": 9,
+        "hp": 98
+      },
+      {
+        "t": 240,
+        "day": 3,
+        "clock": 0.58,
+        "action": "light-beacon",
+        "wood": 319,
+        "stone": 9,
+        "hp": 100
+      },
+      {
+        "t": 256.7,
+        "day": 3,
+        "clock": 0.75,
+        "action": "stoke-beacon",
+        "wood": 315,
+        "stone": 9,
+        "hp": 88
+      },
+      {
+        "t": 270,
+        "day": 3,
+        "clock": 0.89,
+        "action": "stoke-beacon",
+        "wood": 313,
+        "stone": 9,
+        "hp": 80
+      },
+      {
+        "t": 288.1,
+        "day": 4,
+        "clock": 0.08,
+        "action": "ore-expedition-done",
+        "wood": 311,
+        "stone": 9,
+        "hp": 66
+      },
+      {
+        "t": 292.7,
+        "day": 4,
+        "clock": 0.13,
+        "action": "upgrade-bench",
+        "wood": 311,
+        "stone": 9,
+        "hp": 66
+      },
+      {
+        "t": 292.7,
+        "day": 4,
+        "clock": 0.13,
+        "action": "craft-iron-axe",
+        "wood": 297,
+        "stone": 5,
+        "hp": 66
+      },
+      {
+        "t": 292.7,
+        "day": 4,
+        "clock": 0.13,
+        "action": "craft-steel-axe",
+        "wood": 294,
+        "stone": 5,
+        "hp": 66
+      },
+      {
+        "t": 292.7,
+        "day": 4,
+        "clock": 0.13,
+        "action": "craft-leather-armor",
+        "wood": 290,
+        "stone": 5,
+        "hp": 66
+      },
+      {
+        "t": 292.7,
+        "day": 4,
+        "clock": 0.13,
+        "action": "craft-iron-armor",
+        "wood": 288,
+        "stone": 5,
+        "hp": 66
+      },
+      {
+        "t": 294.9,
+        "day": 4,
+        "clock": 0.15,
+        "action": "build-trap",
+        "wood": 288,
+        "stone": 5,
+        "hp": 66
+      },
+      {
+        "t": 298.2,
+        "day": 4,
+        "clock": 0.19,
+        "action": "build-trap",
+        "wood": 280,
+        "stone": 4,
+        "hp": 66
+      },
+      {
+        "t": 299,
+        "day": 4,
+        "clock": 0.19,
+        "action": "build-farm",
+        "wood": 276,
+        "stone": 2,
+        "hp": 66
+      },
+      {
+        "t": 301.6,
+        "day": 4,
+        "clock": 0.22,
+        "action": "build-farm",
+        "wood": 272,
+        "stone": 3,
+        "hp": 66
+      },
+      {
+        "t": 302,
+        "day": 4,
+        "clock": 0.23,
+        "action": "plant-farm",
+        "wood": 268,
+        "stone": 1,
+        "hp": 66
+      },
+      {
+        "t": 305,
+        "day": 4,
+        "clock": 0.26,
+        "action": "build-watchtower",
+        "wood": 268,
+        "stone": 4,
+        "hp": 66
+      },
+      {
+        "t": 305.1,
+        "day": 4,
+        "clock": 0.26,
+        "action": "stoke-fire",
+        "wood": 262,
+        "stone": 0,
+        "hp": 66
+      },
+      {
+        "t": 336,
+        "day": 4,
+        "clock": 0.58,
+        "action": "light-beacon",
+        "wood": 256,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 361,
+        "day": 4,
+        "clock": 0.84,
+        "action": "stoke-beacon",
+        "wood": 252,
+        "stone": 0,
+        "hp": 86
+      },
+      {
+        "t": 370,
+        "day": 4,
+        "clock": 0.93,
+        "action": "stoke-fire",
+        "wood": 253,
+        "stone": 0,
+        "hp": 81
+      },
+      {
+        "t": 399,
+        "day": 5,
+        "clock": 0.24,
+        "action": "harvest-farm",
+        "wood": 249,
+        "stone": 0,
+        "hp": 100
+      }
+    ],
+    "player": {
+      "hp": 100,
+      "hunger": 74,
+      "wood": 247,
+      "stone": 0,
+      "berries": 6,
+      "fish": 0,
+      "hasRod": true,
+      "meals": 2,
+      "wolvesSlain": 35,
+      "axeTier": "steel",
+      "armorTier": "iron",
+      "ore": 0,
+      "hides": 35,
+      "herbs": 0,
+      "exertion": 2,
+      "oreGathered": 20,
+      "herbsGathered": 0,
+      "trapsTriggered": 0,
+      "farmHarvests": 2
+    },
+    "beacon": {
+      "hp": 120,
+      "fuel": 24,
+      "signal": 0,
+      "lit": false,
+      "signalDone": false
+    },
+    "walls": 3,
+    "wallHp": 258,
+    "watchtowers": 1,
+    "traps": 3,
+    "farms": 2,
+    "benchTier": 3
+  },
+  "4-night.jpg": {
+    "seed": 7,
+    "steps": 14844,
+    "seconds": 247.4,
+    "timeAway": 69.6,
+    "victory": false,
+    "fullVictory": false,
+    "beaconCompleted": false,
+    "ashlordDefeated": false,
+    "gameOver": false,
+    "stalled": false,
+    "day": 3,
+    "clock": 0.66,
+    "repairs": 0,
+    "recoveries": 0,
+    "fishMode": "day",
+    "combatMode": "tactical",
+    "campaign": "beacon",
+    "equipment": "v8",
+    "trapMode": "none",
+    "farmMode": "none",
+    "watchtowerMode": "none",
+    "dodges": 8,
+    "counterattacks": 6,
+    "bitesTaken": 2,
+    "biteDamage": 21,
+    "dodgeHungerSpent": 16,
+    "bossTtk": null,
+    "bossDamageTaken": 0,
+    "fishCaught": true,
+    "fishMealsCooked": 1,
+    "actions": [
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "build-workbench",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "craft-rod",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 11.3,
+        "day": 1,
+        "clock": 0.2,
+        "action": "catch-fish",
+        "wood": 14,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 13.9,
+        "day": 1,
+        "clock": 0.22,
+        "action": "cook-fish-meal",
+        "wood": 14,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 23.8,
+        "day": 1,
+        "clock": 0.33,
+        "action": "build-wall",
+        "wood": 39,
+        "stone": 12,
+        "hp": 100
+      },
+      {
+        "t": 42.4,
+        "day": 1,
+        "clock": 0.52,
+        "action": "build-shelter",
+        "wood": 52,
+        "stone": 27,
+        "hp": 100
+      },
+      {
+        "t": 43.2,
+        "day": 1,
+        "clock": 0.53,
+        "action": "reinforce-wall",
+        "wood": 52,
+        "stone": 24,
+        "hp": 100
+      },
+      {
+        "t": 44,
+        "day": 1,
+        "clock": 0.54,
+        "action": "cook-meal",
+        "wood": 52,
+        "stone": 18,
+        "hp": 100
+      },
+      {
+        "t": 48.7,
+        "day": 1,
+        "clock": 0.59,
+        "action": "stoke-fire",
+        "wood": 64,
+        "stone": 18,
+        "hp": 100
+      },
+      {
+        "t": 70,
+        "day": 1,
+        "clock": 0.81,
+        "action": "stoke-fire",
+        "wood": 62,
+        "stone": 18,
+        "hp": 100
+      },
+      {
+        "t": 185.7,
+        "day": 3,
+        "clock": 0.01,
+        "action": "build-beacon",
+        "wood": 319,
+        "stone": 9,
+        "hp": 98
+      },
+      {
+        "t": 240,
+        "day": 3,
+        "clock": 0.58,
+        "action": "light-beacon",
+        "wood": 319,
+        "stone": 9,
+        "hp": 100
+      }
+    ],
+    "player": {
+      "hp": 100,
+      "hunger": 45,
+      "wood": 315,
+      "stone": 9,
+      "berries": 4,
+      "fish": 0,
+      "hasRod": true,
+      "meals": 0,
+      "wolvesSlain": 16,
+      "axeTier": "stone",
+      "armorTier": "none",
+      "ore": 0,
+      "hides": 17,
+      "herbs": 0,
+      "exertion": 0,
+      "oreGathered": 0,
+      "herbsGathered": 0,
+      "trapsTriggered": 0,
+      "farmHarvests": 0
+    },
+    "beacon": {
+      "hp": 120,
+      "fuel": 34,
+      "signal": 7.4,
+      "lit": true,
+      "signalDone": false
+    },
+    "walls": 3,
+    "wallHp": 324,
+    "watchtowers": 0,
+    "traps": 0,
+    "farms": 0,
+    "benchTier": 1
+  }
+}

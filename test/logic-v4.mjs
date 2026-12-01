@@ -72,8 +72,13 @@ console.log('3. Ashfang bite damage');
   p.health = 100;
   world.fires = [];
   world.clock = 0.7;
-  const ash = placeWolf(world, p.x - 30, p.y, 'lunge', 99, 'ashfang');
+  // v9: the old 'lunge' state is now 'strike' — the wolf is already
+  // lunging along its committed direction (east, at the player), so the
+  // bite lands on the first tick, exactly as before.
+  const ash = placeWolf(world, p.x - 30, p.y, 'strike', 99, 'ashfang');
   ash.attackCooldown = 0;
+  ash.attackDir = 0;
+  ash.attackHitDone = false;
   stepWorld(world, STEP, idleInput(world), DAY_LENGTH_SECONDS);
   check('one bite takes 12 HP', p.health === 88, `hp=${p.health}`);
 }

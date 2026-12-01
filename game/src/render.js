@@ -1,11 +1,17 @@
 // All drawing for Emberwild: the world, its creatures and structures, the
 // day-night light, the HUD, and the title and game-over screens.
-import { ASHSTORM, BEACON, BUILD_COST, CRAFT, PLAYER, REINFORCE, SHELTER, VIEW_HEIGHT, VIEW_WIDTH, WORLD_HEIGHT, WORLD_WIDTH } from './config.js';
+import { ASHLORD, ASHSTORM, BEACON, BUILD_COST, BURROWER, COMBAT, CRAFT, DODGE, ELITE, FARM, FISHING, PLAYER, REINFORCE, REPAIR, SHELTER, SPITTER, TRAP, VIEW_HEIGHT, VIEW_WIDTH, WATCHTOWER, WORLD_HEIGHT, WORLD_WIDTH, ZONES } from './config.js';
 import { isFireLit, isFireSheltered, isTorchLit } from './build.js';
 import { darknessLevel, isNight, playerShelteredFromStorm, stormActive, stormWarningSeconds } from './world.js';
-import { inventorySlots, playerScore, playerStatus } from './player.js';
-import { beaconStatusLine, isBeaconLit } from './beacon.js';
+import { dodgeStatusLine, inventorySlots, playerScore, playerStatus } from './player.js';
+import { beaconStatusLine, beaconUnderAttack, isBeaconLit } from './beacon.js';
+import { fishingPrompt, isNearShore } from './fishing.js';
 import { makeSeededRandom } from './random.js';
+import { zoneAt, ZONE_MIRE, ZONE_RIDGE, inPoisonFog } from './zones.js';
+import { bossHealthRatio } from './boss.js';
+import { equipmentStatusLine } from './equipment.js';
+import { exertionStatusLine, isTired } from './exertion.js';
+import { watchtowerRevealed } from './base.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -19,8 +25,10 @@ const GRASS_LIGHT = '#6f9c55';
 /** The camera follows the player, clamped so it never shows past the edge. */
 export function cameraFor(world) {
   const player = world.player;
-  const shakeX = world.shake > 0 ? (Math.random() - 0.5) * world.shake * 8 : 0;
-  const shakeY = world.shake > 0 ? (Math.random() - 0.5) * world.shake * 8 : 0;
+  // Shake is derived from simulation time, never from Math.random: the same
+  // game state always draws the same frame.
+  const shakeX = world.shake > 0 ? Math.sin(world.time * 47) * world.shake * 4 : 0;
+  const shakeY = world.shake > 0 ? Math.cos(world.time * 39) * world.shake * 4 : 0;
   return {
     x: Math.max(0, Math.min(WORLD_WIDTH - VIEW_WIDTH, player.x - VIEW_WIDTH / 2 + shakeX)),
     y: Math.max(0, Math.min(WORLD_HEIGHT - VIEW_HEIGHT, player.y - VIEW_HEIGHT / 2 + shakeY)),
@@ -37,20 +45,65 @@ export function drawWorld(ctx, world, camera) {
   for (const tree of world.trees) drawables.push({ y: tree.y, draw: () => drawTree(ctx, tree, camera, world.time) });
   for (const rock of world.rocks) drawables.push({ y: rock.y, draw: () => drawRock(ctx, rock, camera) });
   for (const bush of world.bushes) drawables.push({ y: bush.y, draw: () => drawBush(ctx, bush, camera) });
+  for (const ore of world.ores || []) drawables.push({ y: ore.y, draw: () => drawOre(ctx, ore, camera) });
+  for (const herb of world.herbs || []) drawables.push({ y: herb.y, draw: () => drawHerb(ctx, herb, camera) });
   for (const bench of world.workbenches) drawables.push({ y: bench.y, draw: () => drawWorkbench(ctx, bench, camera) });
   for (const wall of world.walls) drawables.push({ y: wall.y, draw: () => drawWall(ctx, wall, camera) });
   for (const fire of world.fires) drawables.push({ y: fire.y, draw: () => drawCampfire(ctx, fire, camera, world.time) });
   for (const torch of world.torches) drawables.push({ y: torch.y, draw: () => drawTorch(ctx, torch, camera, world.time) });
+  for (const tower of world.watchtowers || []) drawables.push({ y: tower.y, draw: () => drawWatchtower(ctx, tower, camera) });
+  for (const trap of world.traps || []) drawables.push({ y: trap.y, draw: () => drawTrap(ctx, trap, camera) });
+  for (const farm of world.farms || []) drawables.push({ y: farm.y, draw: () => drawFarm(ctx, farm, camera, world.time) });
   if (world.beacon) drawables.push({ y: world.beacon.y, draw: () => drawBeacon(ctx, world.beacon, camera, world.time) });
   for (const wolf of world.wolves) drawables.push({ y: wolf.y, draw: () => drawWolf(ctx, wolf, camera, world) });
+  if (world.boss) drawables.push({ y: world.boss.y, draw: () => drawBoss(ctx, world.boss, camera, world) });
   drawables.push({ y: world.player.y, draw: () => drawPlayer(ctx, world, camera) });
   drawables.sort((a, b) => a.y - b.y);
   for (const item of drawables) item.draw();
+  drawProjectiles(ctx, world, camera);
   drawParticles(ctx, world, camera);
   drawFloaters(ctx, world, camera);
+  drawFishingProgress(ctx, world, camera);
   drawNightLight(ctx, world, camera);
   if (stormActive(world)) drawRain(ctx, world, camera);
+  drawBeaconAttackArrow(ctx, world, camera);
+  drawWatchtowerIndicators(ctx, world, camera);
   ctx.restore();
+}
+
+/** Off-screen beacon-under-attack indicator: when the beacon took damage
+ * recently and sits outside the current view, a red arrow at the screen edge
+ * points at it. The flag is stamped the same tick the damage lands, so the
+ * warning appears within one simulation step. */
+function drawBeaconAttackArrow(ctx, world, camera) {
+  const beacon = world.beacon;
+  if (!beacon || !beaconUnderAttack(world)) return;
+  const bx = beacon.x - camera.x;
+  const by = beacon.y - camera.y;
+  if (bx > 40 && bx < VIEW_WIDTH - 40 && by > 40 && by < VIEW_HEIGHT - 40) return; // on screen already
+  const cx = VIEW_WIDTH / 2;
+  const cy = VIEW_HEIGHT / 2;
+  const dx = bx - cx;
+  const dy = by - cy;
+  const len = Math.hypot(dx, dy) || 1;
+  const ex = cx + (dx / len) * (Math.min(VIEW_WIDTH, VIEW_HEIGHT) / 2 - 60);
+  const ey = cy + (dy / len) * (Math.min(VIEW_WIDTH, VIEW_HEIGHT) / 2 - 60);
+  const angle = Math.atan2(dy, dx);
+  ctx.save();
+  ctx.translate(ex, ey);
+  ctx.rotate(angle);
+  ctx.fillStyle = '#ff3b30';
+  ctx.beginPath();
+  ctx.moveTo(18, 0);
+  ctx.lineTo(-10, -12);
+  ctx.lineTo(-10, 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = '#ff3b30';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('⚠ BEACON UNDER ATTACK', ex, ey + 34);
 }
 
 /** Ashstorm rain: diagonal streaks across the whole view, animated by time. */
@@ -72,6 +125,37 @@ function drawRain(ctx, world, camera) {
 function drawGround(ctx, world, camera) {
   ctx.fillStyle = GRASS_BASE;
   ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
+  // Zone tints (v10): the Mire is murky olive-brown, Frost Ridge is cold
+  // grey-blue, the deep Mire carries the poison fog's green haze. The
+  // tints are rectangles in world space, so they never move.
+  const mireX = ZONES.mireMinX - camera.x;
+  const mireY = -camera.y;
+  ctx.fillStyle = 'rgba(96, 104, 52, 0.55)';
+  ctx.fillRect(mireX, mireY, WORLD_WIDTH - ZONES.mireMinX, ZONES.mireMaxY);
+  ctx.fillStyle = 'rgba(122, 138, 158, 0.55)';
+  ctx.fillRect(-camera.x, ZONES.ridgeMinY - camera.y, WORLD_WIDTH, WORLD_HEIGHT - ZONES.ridgeMinY);
+  ctx.fillStyle = 'rgba(110, 160, 60, 0.28)';
+  ctx.fillRect(ZONES.poisonMinX - camera.x, -camera.y, WORLD_WIDTH - ZONES.poisonMinX, ZONES.mireMaxY);
+  // Zone labels, drawn where the zone reads on screen.
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+  ctx.font = 'bold 22px Georgia, serif';
+  ctx.textAlign = 'center';
+  const mireLabelX = (ZONES.mireMinX + WORLD_WIDTH) / 2 - camera.x;
+  const mireLabelY = 120 - camera.y;
+  if (mireLabelX > 0 && mireLabelX < VIEW_WIDTH && mireLabelY > 0 && mireLabelY < VIEW_HEIGHT) {
+    ctx.fillText('— THE MIRE —', mireLabelX, mireLabelY);
+    ctx.font = '13px sans-serif';
+    ctx.fillText('fish · herbs · poison fog in the deep east', mireLabelX, mireLabelY + 20);
+    ctx.font = 'bold 22px Georgia, serif';
+  }
+  const ridgeLabelX = WORLD_WIDTH / 2 - camera.x;
+  const ridgeLabelY = ZONES.ridgeMinY + 60 - camera.y;
+  if (ridgeLabelX > 0 && ridgeLabelX < VIEW_WIDTH && ridgeLabelY > 0 && ridgeLabelY < VIEW_HEIGHT) {
+    ctx.fillText('— FROST RIDGE —', ridgeLabelX, ridgeLabelY);
+    ctx.font = '13px sans-serif';
+    ctx.fillText('stone · ore · cold', ridgeLabelX, ridgeLabelY + 20);
+    ctx.font = 'bold 22px Georgia, serif';
+  }
   const random = makeSeededRandom(world.seed * 31 + 5);
   for (let i = 0; i < 90; i += 1) {
     const x = random() * WORLD_WIDTH;
@@ -111,18 +195,66 @@ function drawPond(ctx, world, camera) {
   const pond = world.pond;
   const x = pond.x - camera.x;
   const y = pond.y - camera.y;
+  const ry = pond.ry;
   ctx.fillStyle = '#3f7fae';
   ctx.beginPath();
-  ctx.ellipse(x, y, pond.radius, pond.radius * 0.62, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y, pond.radius, ry, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#5a9bc4';
   ctx.beginPath();
-  ctx.ellipse(x - 18, y - 8, pond.radius * 0.7, pond.radius * 0.4, 0, 0, Math.PI * 2);
+  ctx.ellipse(x - 18, y - 8, pond.radius * 0.7, ry * 0.4, 0, 0, Math.PI * 2);
   ctx.fill();
+  // Fish in the pond: one silhouette per fish in stock, drifting on
+  // deterministic time-based paths — visual only, never gameplay.
+  const stock = pond.fishStock || 0;
+  ctx.fillStyle = '#dcefff';
+  for (let i = 0; i < stock; i += 1) {
+    const t = world.time * 0.25 + i * 2.1;
+    const fx = x + Math.cos(t) * pond.radius * 0.55;
+    const fy = y + Math.sin(t * 1.3) * ry * 0.5;
+    ctx.beginPath();
+    ctx.ellipse(fx, fy, 9, 4, Math.sin(t) * 0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(fx - 8, fy);
+    ctx.lineTo(fx - 14, fy - 4);
+    ctx.lineTo(fx - 14, fy + 4);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // The shoreline interaction zone: a bright dashed ring while the player
+  // stands close enough to fish, so the 48px band reads at a glance.
+  if (isNearShore(world, world.player.x, world.player.y)) {
+    ctx.strokeStyle = '#ffe66d';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.ellipse(x, y, pond.radius, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
   ctx.fillStyle = '#dcefff';
   ctx.font = 'bold 15px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('POND — drink, fish later', x, y + pond.radius * 0.62 + 20);
+  ctx.fillText(stock > 0 ? `POND — 🐟 ${stock} fish (Q to fish)` : 'POND — fished out, restocks at dawn', x, y + ry + 20);
+}
+
+/** The fishing cast progress: a bar over the player while a cast runs. */
+function drawFishingProgress(ctx, world, camera) {
+  const fishing = world.fishing;
+  if (!fishing || !fishing.active) return;
+  const p = world.player;
+  const x = p.x - camera.x;
+  const y = p.y - camera.y;
+  const ratio = Math.min(1, fishing.elapsed / FISHING.castSeconds);
+  ctx.fillStyle = '#333';
+  ctx.fillRect(x - 30, y - 52, 60, 7);
+  ctx.fillStyle = '#5a9bc4';
+  ctx.fillRect(x - 30, y - 52, 60 * ratio, 7);
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`🎣 ${fishing.elapsed.toFixed(1)}s / ${FISHING.castSeconds}s`, x, y - 58);
 }
 
 function drawTree(ctx, tree, camera, time) {
@@ -198,6 +330,133 @@ function drawBush(ctx, bush, camera) {
   }
 }
 
+/** An ore deposit (Frost Ridge): a gold-veined rock. Mined with any axe. */
+function drawOre(ctx, ore, camera) {
+  if (ore.hitsLeft <= 0) return;
+  const x = ore.x - camera.x;
+  const y = ore.y - camera.y;
+  ctx.fillStyle = '#7d7468';
+  ctx.beginPath();
+  ctx.moveTo(x - ore.size, y + 8);
+  ctx.lineTo(x - ore.size * 0.6, y - ore.size * 0.9);
+  ctx.lineTo(x + ore.size * 0.5, y - ore.size);
+  ctx.lineTo(x + ore.size, y + 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#d8b25a';
+  ctx.beginPath();
+  ctx.arc(x - 4, y - ore.size * 0.4, 3, 0, Math.PI * 2);
+  ctx.arc(x + 6, y - ore.size * 0.2, 2.4, 0, Math.PI * 2);
+  ctx.arc(x + 1, y - ore.size * 0.7, 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffe9a8';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('ORE', x, y - ore.size - 6);
+}
+
+/** A herb bush (the Mire): small green fronds with pale flowers. */
+function drawHerb(ctx, herb, camera) {
+  if (herb.hitsLeft <= 0) return;
+  const x = herb.x - camera.x;
+  const y = herb.y - camera.y;
+  ctx.strokeStyle = '#4c9a52';
+  ctx.lineWidth = 2;
+  for (let i = -1; i <= 1; i += 1) {
+    ctx.beginPath();
+    ctx.moveTo(x + i * 8, y + 6);
+    ctx.lineTo(x + i * 10, y - herb.size);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#dcefff';
+  ctx.beginPath();
+  ctx.arc(x - 8, y - herb.size + 2, 3, 0, Math.PI * 2);
+  ctx.arc(x + 8, y - herb.size + 2, 3, 0, Math.PI * 2);
+  ctx.arc(x, y - herb.size - 2, 3, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** A watchtower: a tall timber post with a platform and a brazier. */
+function drawWatchtower(ctx, tower, camera) {
+  const x = tower.x - camera.x;
+  const y = tower.y - camera.y;
+  ctx.fillStyle = '#6b4a26';
+  ctx.fillRect(x - 4, y - 44, 8, 44);
+  ctx.fillStyle = '#8a5a2b';
+  ctx.fillRect(x - 18, y - 50, 36, 8);
+  ctx.fillStyle = '#a9743c';
+  ctx.fillRect(x - 14, y - 58, 28, 8);
+  ctx.fillStyle = '#ffb347';
+  ctx.beginPath();
+  ctx.arc(x, y - 62, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('WATCHTOWER', x, y + 16);
+}
+
+/** A trap: an armed trap shows iron spikes; a spent one is a bare pit. */
+function drawTrap(ctx, trap, camera) {
+  const x = trap.x - camera.x;
+  const y = trap.y - camera.y;
+  ctx.fillStyle = '#3a2c1c';
+  ctx.beginPath();
+  ctx.ellipse(x, y, 18, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+  if (trap.armed) {
+    ctx.strokeStyle = '#c0c0c0';
+    ctx.lineWidth = 2;
+    for (let i = -1; i <= 1; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(x + i * 10, y + 4);
+      ctx.lineTo(x + i * 10, y - 8);
+      ctx.stroke();
+    }
+  } else {
+    ctx.fillStyle = '#8a8a8a';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('SPENT — press 0 to rearm', x, y - 12);
+  }
+}
+
+/** A farm plot: tilled soil, sprouts while growing, red berries when ready. */
+function drawFarm(ctx, farm, camera, time) {
+  const x = farm.x - camera.x;
+  const y = farm.y - camera.y;
+  ctx.fillStyle = '#5d3d22';
+  ctx.fillRect(x - 24, y - 10, 48, 20);
+  ctx.fillStyle = '#7a5230';
+  for (let i = 0; i < 3; i += 1) ctx.fillRect(x - 24, y - 8 + i * 7, 48, 2);
+  if (farm.planted && !farm.ready) {
+    ctx.strokeStyle = '#7ddc8a';
+    ctx.lineWidth = 2;
+    for (let i = -1; i <= 1; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(x + i * 12, y);
+      ctx.lineTo(x + i * 12, y - 10);
+      ctx.stroke();
+    }
+  } else if (farm.ready) {
+    ctx.fillStyle = '#ff5b7f';
+    for (let i = -1; i <= 1; i += 1) {
+      ctx.beginPath();
+      ctx.arc(x + i * 12, y - 6, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('READY — press U', x, y - 16);
+  } else {
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('EMPTY — press U to plant', x, y - 16);
+  }
+}
+
 function drawWorkbench(ctx, bench, camera) {
   const x = bench.x - camera.x;
   const y = bench.y - camera.y;
@@ -215,7 +474,8 @@ function drawWorkbench(ctx, bench, camera) {
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 12px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('WORKBENCH', x, y + 34);
+  // v10: the bench tier reads on the bench (T1 / T2 / T3).
+  ctx.fillText(`WORKBENCH T${bench.tier || 1}`, x, y + 34);
 }
 
 function drawWall(ctx, wall, camera) {
@@ -437,12 +697,102 @@ function drawWolf(ctx, wolf, camera, world) {
   const y = wolf.y - camera.y;
   const night = isNight(world);
   const isAsh = wolf.variant === 'ashfang';
-  const scale = isAsh ? 1.4 : 1;
+  const isElite = wolf.variant === 'elite';
+  const isSpitter = wolf.variant === 'spitter';
+  const isBurrower = wolf.variant === 'burrower';
+  const scale = isAsh ? 1.4 : isElite ? 1.2 : 1;
+  // A burrowed burrower is underground: only a faint dirt trail shows.
+  // The warning mound is drawn at the EMERGENCE point, not on the wolf.
+  if (isBurrower && wolf.state === 'burrow') {
+    ctx.fillStyle = 'rgba(122, 90, 52, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(x, y, 14, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  if (isBurrower && wolf.state === 'warning') {
+    const ex = wolf.emergeX - camera.x;
+    const ey = wolf.emergeY - camera.y;
+    const pulse = 0.35 + 0.25 * Math.sin(world.time * 16);
+    ctx.fillStyle = `rgba(255, 59, 48, ${pulse})`;
+    ctx.beginPath();
+    ctx.arc(ex, ey, BURROWER.emergenceRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 59, 48, 0.9)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#ff3b30';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('!', ex, ey - BURROWER.emergenceRadius - 6);
+    // The burrower itself is still underground, under the mound.
+    ctx.fillStyle = 'rgba(122, 90, 52, 0.8)';
+    ctx.beginPath();
+    ctx.ellipse(ex, ey, 12, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  // The windup telegraph (v9): a pulsing red wedge along the committed
+  // attack direction, so the strike reads before it lands. The wedge is
+  // the attack itself — same direction, same 140px reach — not decoration.
+  // A spitter's windup is a LINE, not a wedge: the projectile flies
+  // straight, and the line is the shot.
+  if (wolf.state === 'windup') {
+    const pulse = 0.30 + 0.22 * Math.sin(world.time * 14);
+    if (isSpitter) {
+      ctx.strokeStyle = `rgba(120, 220, 110, ${pulse + 0.3})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(wolf.attackDir || 0) * SPITTER.range, y + Math.sin(wolf.attackDir || 0) * SPITTER.range);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = `rgba(255, 59, 48, ${pulse})`;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.arc(x, y, 140, (wolf.attackDir || 0) - 0.42, (wolf.attackDir || 0) + 0.42);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 59, 48, 0.9)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#ff3b30';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('!', x, y - 52);
+  }
+  // The strike: speed lines behind the lunge, along the committed line.
+  if (wolf.state === 'strike') {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i += 1) {
+      const off = (i - 1) * 10;
+      const bx = x - Math.cos(wolf.attackDir || 0) * (26 + i * 8);
+      const by = y - Math.sin(wolf.attackDir || 0) * (26 + i * 8) + off;
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx - Math.cos(wolf.attackDir || 0) * 14, by - Math.sin(wolf.attackDir || 0) * 14);
+      ctx.stroke();
+    }
+  }
+  // The recovery: three dizzy stars — the counterattack window, readable
+  // at a glance.
+  if (wolf.state === 'recovery') {
+    ctx.fillStyle = '#ffe66d';
+    for (let i = 0; i < 3; i += 1) {
+      const angle = -Math.PI / 2 + (i - 1) * 0.7;
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(angle) * 16, y - 30 + Math.sin(angle) * 6, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(wolf.facing * scale, scale);
-  // An Ashfang is charcoal-dark with ember eyes; an ordinary wolf is grey.
-  ctx.fillStyle = wolf.flash > 0 ? '#ff8a8a' : (isAsh ? '#2e2823' : '#7d7468');
+  // An Ashfang is charcoal-dark with ember eyes; an ordinary wolf is grey;
+  // an elite is dark red; a spitter is sickly green; a burrower is mud-brown.
+  ctx.fillStyle = wolf.flash > 0 ? '#ff8a8a' : (isAsh ? '#2e2823' : isElite ? '#5e2a22' : isSpitter ? '#4c6e2a' : isBurrower ? '#6b4a26' : '#7d7468');
   ctx.beginPath();
   ctx.ellipse(0, 0, 22, 12, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -474,6 +824,21 @@ function drawWolf(ctx, wolf, camera, world) {
     ctx.beginPath();
     ctx.arc(26, -6, 3.6, 0, Math.PI * 2);
     ctx.fill();
+  } else if (isSpitter) {
+    // A swollen green sac: the glob it spits.
+    ctx.fillStyle = '#7ddc5a';
+    ctx.beginPath();
+    ctx.arc(10, -10, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = night ? '#ff3b30' : '#ffd166';
+    ctx.beginPath();
+    ctx.arc(26, -6, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (isElite) {
+    ctx.fillStyle = '#ff3b30';
+    ctx.beginPath();
+    ctx.arc(26, -6, 3.2, 0, Math.PI * 2);
+    ctx.fill();
   } else {
     ctx.fillStyle = night ? '#ff3b30' : '#ffd166';
     ctx.beginPath();
@@ -486,6 +851,21 @@ function drawWolf(ctx, wolf, camera, world) {
     ctx.font = 'bold 11px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('ASHFANG', x, y - 46);
+  } else if (isElite) {
+    ctx.fillStyle = '#ff6b6b';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ELITE', x, y - 44);
+  } else if (isSpitter) {
+    ctx.fillStyle = '#7ddc5a';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('SPITTER', x, y - 44);
+  } else if (isBurrower) {
+    ctx.fillStyle = '#c9a06a';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('BURROWER', x, y - 44);
   }
   if (wolf.state === 'stalk') {
     ctx.fillStyle = '#fff';
@@ -499,6 +879,174 @@ function drawWolf(ctx, wolf, camera, world) {
     ctx.fillRect(x - 20, y - 34, 40, 5);
     ctx.fillStyle = isAsh ? '#ff7a1a' : '#ff6b6b';
     ctx.fillRect(x - 20, y - 34, 40 * ratio, 5);
+  }
+}
+
+/** Ashlord, the Ashen King: a huge ember-crowned figure, twice a wolf's
+ * bulk. The heavy windup shows the red wedge; the slam windup shows the
+ * 130px ground circle the player must leave; recovery shows dizzy stars. */
+function drawBoss(ctx, boss, camera, world) {
+  const x = boss.x - camera.x;
+  const y = boss.y - camera.y;
+  if (boss.state === 'windup' && boss.attackPattern === 'slam') {
+    const pulse = 0.30 + 0.22 * Math.sin(world.time * 14);
+    const cx = boss.slamX - camera.x;
+    const cy = boss.slamY - camera.y;
+    ctx.fillStyle = `rgba(255, 122, 26, ${pulse})`;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ASHLORD.slamRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 122, 26, 0.9)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = '#ff7a1a';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('!', cx, cy - ASHLORD.slamRadius - 8);
+  } else if (boss.state === 'windup' && boss.attackPattern === 'heavy') {
+    const pulse = 0.30 + 0.22 * Math.sin(world.time * 14);
+    ctx.fillStyle = `rgba(255, 59, 48, ${pulse})`;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.arc(x, y, 160, (boss.attackDir || 0) - 0.42, (boss.attackDir || 0) + 0.42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 59, 48, 0.9)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#ff3b30';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('!', x, y - 78);
+  }
+  if (boss.state === 'strike') {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 3; i += 1) {
+      const off = (i - 1) * 14;
+      const bx = x - Math.cos(boss.attackDir || 0) * (40 + i * 10);
+      const by = y - Math.sin(boss.attackDir || 0) * (40 + i * 10) + off;
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx - Math.cos(boss.attackDir || 0) * 20, by - Math.sin(boss.attackDir || 0) * 20);
+      ctx.stroke();
+    }
+  }
+  if (boss.state === 'recovery') {
+    ctx.fillStyle = '#ffe66d';
+    for (let i = 0; i < 3; i += 1) {
+      const angle = -Math.PI / 2 + (i - 1) * 0.7;
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(angle) * 26, y - 52 + Math.sin(angle) * 8, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(boss.facing, 1);
+  // A hulking ember figure: dark body, molten cracks, a crown of horns.
+  ctx.fillStyle = boss.flash > 0 ? '#ff8a8a' : '#1f1813';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 42, 26, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(34, -8);
+  ctx.lineTo(58, -24);
+  ctx.lineTo(60, 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(44, -20);
+  ctx.lineTo(52, -42);
+  ctx.lineTo(60, -22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-34, -4);
+  ctx.lineTo(-56, -14);
+  ctx.lineTo(-52, 8);
+  ctx.closePath();
+  ctx.fill();
+  // Molten cracks.
+  ctx.strokeStyle = '#ff7a1a';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-20, -8);
+  ctx.lineTo(-4, 2);
+  ctx.lineTo(12, -6);
+  ctx.stroke();
+  // Ember eyes.
+  ctx.fillStyle = 'rgba(255,122,26,0.4)';
+  ctx.beginPath();
+  ctx.arc(48, -12, 12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ff7a1a';
+  ctx.beginPath();
+  ctx.arc(48, -12, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = '#ff7a1a';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('ASHLORD', x, y - 72);
+  if (boss.health < boss.maxHealth) {
+    const ratio = Math.max(0, boss.health / boss.maxHealth);
+    ctx.fillStyle = '#222';
+    ctx.fillRect(x - 40, y - 64, 80, 7);
+    ctx.fillStyle = '#ff7a1a';
+    ctx.fillRect(x - 40, y - 64, 80 * ratio, 7);
+  }
+}
+
+/** Spitter projectiles: green globs in flight. */
+function drawProjectiles(ctx, world, camera) {
+  for (const pr of world.projectiles || []) {
+    const x = pr.x - camera.x;
+    const y = pr.y - camera.y;
+    ctx.fillStyle = '#7ddc5a';
+    ctx.beginPath();
+    ctx.arc(x, y, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#a8ec8a';
+    ctx.beginPath();
+    ctx.arc(x - 2, y - 2, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** Watchtower reveal: off-screen enemies within 650px of a watchtower
+ * get a red edge indicator pointing at them. Positions only — never a
+ * future decision, and never a weapon-range change. */
+function drawWatchtowerIndicators(ctx, world, camera) {
+  const revealed = watchtowerRevealed(world);
+  if (revealed.length === 0) return;
+  const cx = VIEW_WIDTH / 2;
+  const cy = VIEW_HEIGHT / 2;
+  for (const enemy of revealed) {
+    const bx = enemy.x - camera.x;
+    const by = enemy.y - camera.y;
+    if (bx > 40 && bx < VIEW_WIDTH - 40 && by > 40 && by < VIEW_HEIGHT - 40) continue; // on screen already
+    const dx = bx - cx;
+    const dy = by - cy;
+    const len = Math.hypot(dx, dy) || 1;
+    const ex = cx + (dx / len) * (Math.min(VIEW_WIDTH, VIEW_HEIGHT) / 2 - 50);
+    const ey = cy + (dy / len) * (Math.min(VIEW_WIDTH, VIEW_HEIGHT) / 2 - 50);
+    const angle = Math.atan2(dy, dx);
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.rotate(angle);
+    ctx.fillStyle = enemy.variant === 'boss' ? '#ff7a1a' : '#ff3b30';
+    ctx.beginPath();
+    ctx.moveTo(14, 0);
+    ctx.lineTo(-8, -9);
+    ctx.lineTo(-8, 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = enemy.variant === 'boss' ? '#ff7a1a' : '#ff3b30';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(enemy.variant === 'boss' ? 'ASHLORD' : 'WOLF', ex, ey + 26);
   }
 }
 
@@ -532,8 +1080,43 @@ function drawPlayer(ctx, world, camera) {
   ctx.beginPath();
   ctx.arc(player.facing * 3, -15, 6.5, 0, Math.PI * 2);
   ctx.fill();
-  // Axe, raised while swinging.
-  const swingAngle = player.swing > 0 ? -1.2 + (0.22 - player.swing) * 9 : 0.5;
+  // The swing arc (v9): while the windup runs, a translucent wedge shows
+  // the 120-degree arc the hit will cover, so the player sees what the
+  // swing will and will not reach. Drawn in world space, before the axe.
+  if (player.attackPhase === 'windup') {
+    ctx.fillStyle = 'rgba(255, 230, 109, 0.28)';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, PLAYER.attackRange, player.attackDir - (COMBAT.attackArcDegrees / 2) * Math.PI / 180, player.attackDir + (COMBAT.attackArcDegrees / 2) * Math.PI / 180);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 230, 109, 0.7)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  // The dodge trail (v9): fading afterimages along the dodge direction
+  // while a dodge runs.
+  if (player.dodgeTimer > 0) {
+    for (let i = 1; i <= 3; i += 1) {
+      ctx.fillStyle = `rgba(125, 184, 255, ${0.35 - i * 0.09})`;
+      ctx.beginPath();
+      ctx.arc(-player.dodgeDirX * i * 12, -player.dodgeDirY * i * 12 - 8, 10 - i * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // Axe, raised while swinging. A combat swing winds back during the
+  // 0.10s windup and follows through during the 0.28s recovery; a gather
+  // swing keeps the old 0.22s animation.
+  let swingAngle = 0.5;
+  if (player.attackPhase === 'windup') {
+    const t = 1 - player.attackTimer / COMBAT.windupSeconds;
+    swingAngle = 0.5 - 1.7 * Math.min(1, Math.max(0, t));
+  } else if (player.attackPhase === 'recover') {
+    const t = 1 - player.attackTimer / COMBAT.recoverySeconds;
+    swingAngle = -1.2 + 1.7 * Math.min(1, Math.max(0, t));
+  } else if (player.swing > 0) {
+    swingAngle = -1.2 + (0.22 - player.swing) * 9;
+  }
   ctx.save();
   ctx.translate(player.facing * 12, -2);
   ctx.rotate(player.facing * swingAngle);
@@ -651,8 +1234,8 @@ export function drawHud(ctx, world, screen) {
   const player = world.player;
   const night = isNight(world);
   ctx.save();
-  // Top-left panel: day, clock, health, hunger.
-  drawPanel(ctx, 12, 12, 300, 108);
+  // Top-left panel: day, clock, health, hunger, exertion, dodge.
+  drawPanel(ctx, 12, 12, 300, 160);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 20px sans-serif';
   ctx.textAlign = 'left';
@@ -661,11 +1244,20 @@ export function drawHud(ctx, world, screen) {
   ctx.fillText(night ? '🌙 NIGHT — wolves hunt' : '☀️ DAYTIME — gather!', 108, 38);
   drawBar(ctx, 26, 50, 272, 16, player.health / PLAYER.maxHealth, '#e74c3c', '❤ HP');
   drawBar(ctx, 26, 74, 272, 16, player.hunger / PLAYER.maxHunger, '#f39c12', '🍖 FOOD');
+  drawBar(ctx, 26, 98, 272, 14, (player.exertion || 0) / 100, isTired(world) ? '#e74c3c' : '#7db8ff', '⚡ EXERT');
   // Objective line: the Beacon of Dawn, always one line under the bars.
   ctx.fillStyle = '#ffe66d';
   ctx.font = 'bold 13px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(beaconStatusLine(world), 26, 106);
+  ctx.fillText(beaconStatusLine(world), 26, 132);
+  // Equipment line: axe tier, armor, ore, hides.
+  ctx.fillStyle = '#d8b25a';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.fillText(equipmentStatusLine(world), 26, 148);
+  // Dodge line: ready, cooling down, or unaffordable — under the objective.
+  ctx.fillStyle = '#7db8ff';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.fillText(dodgeStatusLine(world), 26, 164);
   // Day progress dial, top centre.
   const dialX = VIEW_WIDTH / 2;
   ctx.fillStyle = 'rgba(0,0,0,0.55)';
@@ -693,11 +1285,15 @@ export function drawHud(ctx, world, screen) {
   ctx.font = '13px sans-serif';
   ctx.fillStyle = '#ffd166';
   ctx.fillText(`🐺 ${player.wolvesSlain} driven off`, VIEW_WIDTH - 26, 54);
-  // Status line under the top bar.
+  // Status line under the top bar. When fishing is the thing in front of
+  // the player (casting, or standing at the shore), the fishing prompt
+  // replaces the generic status — one line, so it never collides with the
+  // night or siege banners below it.
+  const fishPrompt = fishingPrompt(world);
   ctx.textAlign = 'center';
   ctx.font = 'bold 15px sans-serif';
-  ctx.fillStyle = night ? '#ffb3b3' : '#fff7d6';
-  ctx.fillText(playerStatus(world), VIEW_WIDTH / 2, 100);
+  ctx.fillStyle = fishPrompt ? '#9fd8ff' : (night ? '#ffb3b3' : '#fff7d6');
+  ctx.fillText(fishPrompt || playerStatus(world), VIEW_WIDTH / 2, 100);
   // Ashstorm status: sheltered or exposed, while the rain falls. It sits
   // below the storm banner (y 146-176) so it never collides with the night
   // banner (y 112-142).
@@ -708,6 +1304,20 @@ export function drawHud(ctx, world, screen) {
     ctx.fillText(sheltered
       ? 'SHELTERED ✓ — fire burns 1x, hunger drains normally'
       : `EXPOSED — fire burns ${ASHSTORM.fuelMultiplier}x, hunger drains ${ASHSTORM.hungerMultiplier}x`, VIEW_WIDTH / 2, 192);
+  }
+  // Zone hazard warnings (v10): the player is standing in poison fog or
+  // in the cold — say so, and say what it costs.
+  const zone = zoneAt(player.x, player.y);
+  if (inPoisonFog(player.x, player.y)) {
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillStyle = '#7ddc8a';
+    ctx.textAlign = 'center';
+    ctx.fillText('POISON FOG — 1 HP/s — leave the deep Mire!', VIEW_WIDTH / 2, 212);
+  } else if (zone === ZONE_RIDGE) {
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillStyle = '#7db8ff';
+    ctx.textAlign = 'center';
+    ctx.fillText('FROST RIDGE — cold: hunger drains 1.5x', VIEW_WIDTH / 2, 212);
   }
   // Inventory bar, bottom centre.
   const slots = inventorySlots(world);
@@ -730,23 +1340,34 @@ export function drawHud(ctx, world, screen) {
     ctx.fillText(`× ${slot.count}`, x + 32, barY + 42);
   });
   // Build menu, bottom left.
-  drawPanel(ctx, 12, VIEW_HEIGHT - 254, 268, 242);
+  drawPanel(ctx, 12, VIEW_HEIGHT - 480, 268, 468);
   ctx.fillStyle = '#ffd166';
   ctx.font = 'bold 14px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('BUILD  (stand near, press key)', 24, VIEW_HEIGHT - 232);
+  ctx.fillText('BUILD  (stand near, press key)', 24, VIEW_HEIGHT - 458);
   ctx.fillStyle = '#fff';
   ctx.font = '13px sans-serif';
-  ctx.fillText(`[1] Campfire — ${BUILD_COST.campfire.wood} wood ${BUILD_COST.campfire.stone} stone`, 24, VIEW_HEIGHT - 212);
-  ctx.fillText(`[2] Wall — ${BUILD_COST.wall.wood} wood`, 24, VIEW_HEIGHT - 192);
-  ctx.fillText(`[3] Workbench — ${BUILD_COST.workbench.wood} wood ${BUILD_COST.workbench.stone} stone`, 24, VIEW_HEIGHT - 172);
-  ctx.fillText('[4] Craft torch (at bench)   [5] Plant torch', 24, VIEW_HEIGHT - 152);
-  ctx.fillText('[C] Cook meal (2 berries, at fire)   [G] Eat meal', 24, VIEW_HEIGHT - 132);
-  ctx.fillText(`[X] Stoke fire (${CRAFT.refuelWoodCost} wood, +${CRAFT.refuelSeconds}s)`, 24, VIEW_HEIGHT - 112);
-  ctx.fillText(`[Z] Reinforce wall (${REINFORCE.stoneCost} stone → ${REINFORCE.health} HP)`, 24, VIEW_HEIGHT - 92);
-  ctx.fillText(`[B] Storm shelter (${SHELTER.woodCost} wood ${SHELTER.stoneCost} stone)`, 24, VIEW_HEIGHT - 72);
-  ctx.fillText(`[V] Beacon — build / light / stoke (Day ${BEACON.unlockDay}+)`, 24, VIEW_HEIGHT - 52);
-  ctx.fillText('[E] Gather / attack   [F] Eat berries', 24, VIEW_HEIGHT - 32);
+  ctx.fillText(`[1] Campfire — ${BUILD_COST.campfire.wood} wood ${BUILD_COST.campfire.stone} stone`, 24, VIEW_HEIGHT - 438);
+  ctx.fillText(`[2] Wall — ${BUILD_COST.wall.wood} wood`, 24, VIEW_HEIGHT - 418);
+  ctx.fillText(`[3] Workbench — ${BUILD_COST.workbench.wood} wood ${BUILD_COST.workbench.stone} stone`, 24, VIEW_HEIGHT - 398);
+  ctx.fillText('[4] Craft torch (at bench)   [5] Plant torch', 24, VIEW_HEIGHT - 378);
+  ctx.fillText('[C] Cook meal (2 berries, at fire)   [G] Eat meal', 24, VIEW_HEIGHT - 358);
+  ctx.fillText(`[X] Stoke fire (${CRAFT.refuelWoodCost} wood, +${CRAFT.refuelSeconds}s)`, 24, VIEW_HEIGHT - 338);
+  ctx.fillText(`[Z] Reinforce wall (${REINFORCE.stoneCost} stone → ${REINFORCE.health} HP)`, 24, VIEW_HEIGHT - 318);
+  ctx.fillText(`[B] Storm shelter (${SHELTER.woodCost} wood ${SHELTER.stoneCost} stone)`, 24, VIEW_HEIGHT - 298);
+  ctx.fillText(`[V] Beacon — build / light / stoke (Day ${BEACON.unlockDay}+)`, 24, VIEW_HEIGHT - 278);
+  ctx.fillText(`[H] Repair beacon (${REPAIR.woodCost} wood → +${REPAIR.heal} HP)`, 24, VIEW_HEIGHT - 258);
+  ctx.fillText('[J] Craft fishing rod (4 wood 2 stone, at bench)', 24, VIEW_HEIGHT - 238);
+  ctx.fillText('[Q] Fish at the pond shore (stand still 3s)', 24, VIEW_HEIGHT - 218);
+  ctx.fillText('[K] Cook fish meal (1 fish 1 wood, at fire)', 24, VIEW_HEIGHT - 198);
+  ctx.fillText('[6] Upgrade bench (T2 6w+4s, T3 8w+4o)', 24, VIEW_HEIGHT - 178);
+  ctx.fillText('[7] Craft axe (T2 iron, T3 steel)', 24, VIEW_HEIGHT - 158);
+  ctx.fillText('[8] Craft armor (leather, then iron)', 24, VIEW_HEIGHT - 138);
+  ctx.fillText('[9] Watchtower (6w+4s, max 2)', 24, VIEW_HEIGHT - 118);
+  ctx.fillText('[0] Trap (4w+2s, max 3; rearm 1w)', 24, VIEW_HEIGHT - 98);
+  ctx.fillText('[U] Farm (4w+2s, plant/harvest, max 2)', 24, VIEW_HEIGHT - 78);
+  ctx.fillText('[E] Gather / attack   [F] Eat berries', 24, VIEW_HEIGHT - 58);
+  ctx.fillText(`[Space] Dodge — ${DODGE.distance}px, ${DODGE.hungerCost} hunger`, 24, VIEW_HEIGHT - 38);
   // Log, bottom right.
   ctx.textAlign = 'right';
   ctx.font = '13px sans-serif';
@@ -756,8 +1377,34 @@ export function drawHud(ctx, world, screen) {
     ctx.fillText(line, VIEW_WIDTH - 16, VIEW_HEIGHT - 84 + i * 18);
   });
   ctx.globalAlpha = 1;
+  // Boss bar (v10): when Ashlord is active, a wide HP bar sits at the top
+  // of the screen with the boss's name — the fight is always readable.
+  if (world.boss) {
+    const ratio = bossHealthRatio(world);
+    ctx.fillStyle = 'rgba(20, 10, 6, 0.8)';
+    ctx.fillRect(VIEW_WIDTH / 2 - 260, 44, 520, 30);
+    ctx.fillStyle = '#ff7a1a';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`ASHLORD — ${Math.ceil(world.boss.health)} / ${world.boss.maxHealth} HP`, VIEW_WIDTH / 2, 63);
+    ctx.fillStyle = '#222';
+    ctx.fillRect(VIEW_WIDTH / 2 - 250, 66, 500, 8);
+    ctx.fillStyle = '#ff7a1a';
+    ctx.fillRect(VIEW_WIDTH / 2 - 250, 66, 500 * ratio, 8);
+  }
+  // Beacon siege warning: the first 3s after ignition, the banner names the
+  // threat instead of the generic night warning.
+  const siegeWarning = world.time < (world.siegeWarnUntil || 0);
+  if (siegeWarning) {
+    ctx.fillStyle = 'rgba(160, 20, 10, 0.88)';
+    ctx.fillRect(VIEW_WIDTH / 2 - 230, 112, 460, 30);
+    ctx.fillStyle = '#ffe66d';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('⚠ BEACON SIEGE — wolves converge on the beacon! ⚠', VIEW_WIDTH / 2, 133);
+  }
   // Night warning banner.
-  if (night && world.wolves.length > 0) {
+  if (!siegeWarning && night && world.wolves.length > 0) {
     const hasAshfang = world.wolves.some((w) => w.variant === 'ashfang');
     ctx.fillStyle = hasAshfang ? 'rgba(140, 10, 10, 0.85)' : 'rgba(120, 10, 10, 0.75)';
     ctx.fillRect(VIEW_WIDTH / 2 - 190, 112, 380, 30);
@@ -834,8 +1481,9 @@ export function drawTitle(ctx, world) {
   ctx.fillText('Chop wood · Mine stone · Pick berries · Build a campfire · Drive off the wolves', VIEW_WIDTH / 2, 300);
   ctx.fillStyle = '#fff';
   ctx.font = '16px sans-serif';
-  ctx.fillText('WASD / arrows — move      Mouse / E — gather & fight', VIEW_WIDTH / 2, 360);
+  ctx.fillText('WASD / arrows — move      Mouse / E — gather & fight      Space — dodge', VIEW_WIDTH / 2, 360);
   ctx.fillText('1 campfire · 2 wall · 3 workbench · 4 craft torch · 5 plant torch · C cook · G eat meal · F eat · X stoke fire · Z reinforce wall · B storm shelter · V beacon', VIEW_WIDTH / 2, 388);
+  ctx.fillText('J craft fishing rod · Q fish at the pond shore · K cook fish meal (at a lit fire)', VIEW_WIDTH / 2, 416);
   ctx.fillStyle = '#ffe66d';
   ctx.font = 'bold 22px sans-serif';
   ctx.fillText('Click or press Enter to begin', VIEW_WIDTH / 2, 452);
@@ -843,6 +1491,15 @@ export function drawTitle(ctx, world) {
   ctx.fillStyle = '#cfe3c0';
   ctx.fillText('An original survival game — no network, no borrowed art, all drawn in code.', VIEW_WIDTH / 2, 500);
   ctx.restore();
+}
+
+/** Shrink a headline font until it fits maxWidth, starting at startPx.
+ * Pure (takes a measure function), so the logic is unit-testable in node
+ * without a canvas. Returns the font size that fits. */
+export function fitFontSize(measureText, text, maxWidth, startPx) {
+  let px = startPx;
+  while (px > 28 && measureText(text, px) > maxWidth) px -= 2;
+  return px;
 }
 
 /** Victory screen: the signal was seen at dawn. The run's numbers, and the
@@ -853,16 +1510,35 @@ export function drawVictory(ctx, world) {
   ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffe66d';
-  ctx.font = 'bold 64px Georgia, serif';
-  ctx.fillText('DAWN BREAKS — THE SIGNAL WAS SEEN', VIEW_WIDTH / 2, 240);
+  // The headline is long: shrink it until it fits inside the frame with a
+  // margin, instead of letting the edges clip at 1280px.
+  // v10: a full-campaign win (Ashlord slain) gets its own headline; a
+  // beacon win offers the road to Night 5.
+  const victoryHeadline = world.fullVictory
+    ? 'DAWN BREAKS — ASHLORD IS SLAIN'
+    : 'DAWN BREAKS — THE SIGNAL WAS SEEN';
+  const headlinePx = fitFontSize(
+    (text, px) => { ctx.font = `bold ${px}px Georgia, serif`; return ctx.measureText(text).width; },
+    victoryHeadline, VIEW_WIDTH - 80, 64,
+  );
+  ctx.font = `bold ${headlinePx}px Georgia, serif`;
+  ctx.fillText(victoryHeadline, VIEW_WIDTH / 2, 240);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 24px sans-serif';
-  ctx.fillText(`You lit the beacon on Night ${world.wonDay} and survived until dawn`, VIEW_WIDTH / 2, 300);
+  if (world.fullVictory) {
+    ctx.fillText(`You slew Ashlord on Night ${world.wonDay} — the Emberwild is yours`, VIEW_WIDTH / 2, 300);
+  } else {
+    ctx.fillText(`You lit the beacon on Night ${world.wonDay} and survived until dawn`, VIEW_WIDTH / 2, 300);
+  }
   ctx.font = '18px sans-serif';
   ctx.fillText(`Score ${playerScore(world)}  ·  Wood ${world.player.woodGathered}  ·  Stone ${world.player.stoneGathered}  ·  Berries ${world.player.berriesGathered}  ·  Wolves driven off ${world.player.wolvesSlain}  ·  Built ${world.player.builtCount}`, VIEW_WIDTH / 2, 344);
   ctx.fillStyle = '#9dff8a';
   ctx.font = 'bold 22px sans-serif';
-  ctx.fillText('Press Enter to keep surviving — the wild goes on', VIEW_WIDTH / 2, 410);
+  if (world.fullVictory) {
+    ctx.fillText('Press Enter to keep surviving — the wild goes on', VIEW_WIDTH / 2, 410);
+  } else {
+    ctx.fillText('Press Enter to keep surviving — or prepare for Night 5: Ashlord', VIEW_WIDTH / 2, 410);
+  }
   ctx.restore();
 }
 

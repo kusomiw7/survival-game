@@ -397,7 +397,11 @@ console.log('7. Victory and its failure modes');
   runSeconds(world, 25);
   check('signal done (setup)', signalComplete(world));
   // One chew left on the beacon; an Ashfang at its face finishes it.
+  // v9: the player must stand clear — an Ashfang within 140px of a player
+  // with no wall between attacks the player instead of the structure, so a
+  // player standing by the beacon would draw the attack off it.
   world.beacon.health = 18;
+  p.x = world.beacon.x + 400; p.y = world.beacon.y;
   const ash = placeWolf(world, world.beacon.x - 47, world.beacon.y, 'hunt', 99, 'ashfang');
   let destroyed = false;
   for (let i = 0; i < Math.floor(5 / STEP); i += 1) {

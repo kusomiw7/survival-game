@@ -1,0 +1,566 @@
+{
+  "1-cover.jpg": {
+    "seed": 7,
+    "steps": 16820,
+    "seconds": 280.3,
+    "victory": true,
+    "gameOver": false,
+    "day": 4,
+    "clock": 0,
+    "repairs": 1,
+    "actions": [
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "build-workbench",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 13.7,
+        "day": 1,
+        "clock": 0.22,
+        "action": "build-wall",
+        "wood": 38,
+        "stone": 14,
+        "hp": 100
+      },
+      {
+        "t": 35.7,
+        "day": 1,
+        "clock": 0.45,
+        "action": "build-shelter",
+        "wood": 54,
+        "stone": 26,
+        "hp": 100
+      },
+      {
+        "t": 36.3,
+        "day": 1,
+        "clock": 0.46,
+        "action": "reinforce-wall",
+        "wood": 54,
+        "stone": 23,
+        "hp": 100
+      },
+      {
+        "t": 48.4,
+        "day": 1,
+        "clock": 0.58,
+        "action": "stoke-fire",
+        "wood": 54,
+        "stone": 23,
+        "hp": 100
+      },
+      {
+        "t": 70,
+        "day": 1,
+        "clock": 0.81,
+        "action": "stoke-fire",
+        "wood": 52,
+        "stone": 23,
+        "hp": 97
+      },
+      {
+        "t": 85.8,
+        "day": 1,
+        "clock": 0.97,
+        "action": "reinforce-wall",
+        "wood": 50,
+        "stone": 20,
+        "hp": 100
+      },
+      {
+        "t": 86.3,
+        "day": 1,
+        "clock": 0.98,
+        "action": "cook-meal",
+        "wood": 50,
+        "stone": 17,
+        "hp": 100
+      },
+      {
+        "t": 158.8,
+        "day": 2,
+        "clock": 0.73,
+        "action": "stoke-fire",
+        "wood": 310,
+        "stone": 17,
+        "hp": 100
+      },
+      {
+        "t": 185.2,
+        "day": 3,
+        "clock": 0.01,
+        "action": "build-beacon",
+        "wood": 321,
+        "stone": 8,
+        "hp": 100
+      },
+      {
+        "t": 240,
+        "day": 3,
+        "clock": 0.58,
+        "action": "light-beacon",
+        "wood": 321,
+        "stone": 8,
+        "hp": 100
+      },
+      {
+        "t": 240,
+        "day": 3,
+        "clock": 0.58,
+        "action": "stoke-fire",
+        "wood": 317,
+        "stone": 8,
+        "hp": 100
+      },
+      {
+        "t": 249.3,
+        "day": 3,
+        "clock": 0.68,
+        "action": "stoke-fire",
+        "wood": 315,
+        "stone": 8,
+        "hp": 100
+      },
+      {
+        "t": 256.7,
+        "day": 3,
+        "clock": 0.75,
+        "action": "stoke-beacon",
+        "wood": 313,
+        "stone": 8,
+        "hp": 79
+      },
+      {
+        "t": 270,
+        "day": 3,
+        "clock": 0.89,
+        "action": "stoke-beacon",
+        "wood": 311,
+        "stone": 8,
+        "hp": 47
+      },
+      {
+        "t": 272.5,
+        "day": 3,
+        "clock": 0.92,
+        "action": "repair-beacon",
+        "wood": 309,
+        "stone": 8,
+        "hp": 50
+      }
+    ],
+    "player": {
+      "hp": 52,
+      "hunger": 67,
+      "wood": 307,
+      "stone": 8,
+      "berries": 1,
+      "meals": 0,
+      "wolvesSlain": 27
+    },
+    "beacon": {
+      "hp": 120,
+      "fuel": 29,
+      "signal": 0,
+      "lit": false,
+      "signalDone": false
+    },
+    "walls": 3,
+    "wallHp": 300
+  },
+  "2-gather.jpg": {
+    "seed": 7,
+    "steps": 5180,
+    "seconds": 86.3,
+    "victory": false,
+    "gameOver": false,
+    "day": 1,
+    "clock": 0.98,
+    "repairs": 0,
+    "actions": [
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "build-workbench",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 13.7,
+        "day": 1,
+        "clock": 0.22,
+        "action": "build-wall",
+        "wood": 38,
+        "stone": 14,
+        "hp": 100
+      },
+      {
+        "t": 35.7,
+        "day": 1,
+        "clock": 0.45,
+        "action": "build-shelter",
+        "wood": 54,
+        "stone": 26,
+        "hp": 100
+      },
+      {
+        "t": 36.3,
+        "day": 1,
+        "clock": 0.46,
+        "action": "reinforce-wall",
+        "wood": 54,
+        "stone": 23,
+        "hp": 100
+      },
+      {
+        "t": 48.4,
+        "day": 1,
+        "clock": 0.58,
+        "action": "stoke-fire",
+        "wood": 54,
+        "stone": 23,
+        "hp": 100
+      },
+      {
+        "t": 70,
+        "day": 1,
+        "clock": 0.81,
+        "action": "stoke-fire",
+        "wood": 52,
+        "stone": 23,
+        "hp": 97
+      },
+      {
+        "t": 85.8,
+        "day": 1,
+        "clock": 0.97,
+        "action": "reinforce-wall",
+        "wood": 50,
+        "stone": 20,
+        "hp": 100
+      }
+    ],
+    "player": {
+      "hp": 100,
+      "hunger": 76,
+      "wood": 50,
+      "stone": 17,
+      "berries": 3,
+      "meals": 1,
+      "wolvesSlain": 8
+    },
+    "beacon": null,
+    "walls": 3,
+    "wallHp": 360
+  },
+  "3-night.jpg": {
+    "seed": 7,
+    "steps": 14701,
+    "seconds": 245,
+    "victory": false,
+    "gameOver": false,
+    "day": 3,
+    "clock": 0.63,
+    "repairs": 0,
+    "actions": [
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "build-workbench",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 13.7,
+        "day": 1,
+        "clock": 0.22,
+        "action": "build-wall",
+        "wood": 38,
+        "stone": 14,
+        "hp": 100
+      },
+      {
+        "t": 35.7,
+        "day": 1,
+        "clock": 0.45,
+        "action": "build-shelter",
+        "wood": 54,
+        "stone": 26,
+        "hp": 100
+      },
+      {
+        "t": 36.3,
+        "day": 1,
+        "clock": 0.46,
+        "action": "reinforce-wall",
+        "wood": 54,
+        "stone": 23,
+        "hp": 100
+      },
+      {
+        "t": 48.4,
+        "day": 1,
+        "clock": 0.58,
+        "action": "stoke-fire",
+        "wood": 54,
+        "stone": 23,
+        "hp": 100
+      },
+      {
+        "t": 70,
+        "day": 1,
+        "clock": 0.81,
+        "action": "stoke-fire",
+        "wood": 52,
+        "stone": 23,
+        "hp": 97
+      },
+      {
+        "t": 85.8,
+        "day": 1,
+        "clock": 0.97,
+        "action": "reinforce-wall",
+        "wood": 50,
+        "stone": 20,
+        "hp": 100
+      },
+      {
+        "t": 86.3,
+        "day": 1,
+        "clock": 0.98,
+        "action": "cook-meal",
+        "wood": 50,
+        "stone": 17,
+        "hp": 100
+      },
+      {
+        "t": 158.8,
+        "day": 2,
+        "clock": 0.73,
+        "action": "stoke-fire",
+        "wood": 310,
+        "stone": 17,
+        "hp": 100
+      },
+      {
+        "t": 185.2,
+        "day": 3,
+        "clock": 0.01,
+        "action": "build-beacon",
+        "wood": 321,
+        "stone": 8,
+        "hp": 100
+      },
+      {
+        "t": 240,
+        "day": 3,
+        "clock": 0.58,
+        "action": "light-beacon",
+        "wood": 321,
+        "stone": 8,
+        "hp": 100
+      },
+      {
+        "t": 240,
+        "day": 3,
+        "clock": 0.58,
+        "action": "stoke-fire",
+        "wood": 317,
+        "stone": 8,
+        "hp": 100
+      }
+    ],
+    "player": {
+      "hp": 100,
+      "hunger": 65,
+      "wood": 315,
+      "stone": 8,
+      "berries": 2,
+      "meals": 0,
+      "wolvesSlain": 16
+    },
+    "beacon": {
+      "hp": 120,
+      "fuel": 37,
+      "signal": 5,
+      "lit": true,
+      "signalDone": false
+    },
+    "walls": 3,
+    "wallHp": 336
+  },
+  "4-build.jpg": {
+    "seed": 7,
+    "steps": 16291,
+    "seconds": 271.5,
+    "victory": false,
+    "gameOver": false,
+    "day": 3,
+    "clock": 0.91,
+    "repairs": 0,
+    "actions": [
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "build-workbench",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 13.7,
+        "day": 1,
+        "clock": 0.22,
+        "action": "build-wall",
+        "wood": 38,
+        "stone": 14,
+        "hp": 100
+      },
+      {
+        "t": 35.7,
+        "day": 1,
+        "clock": 0.45,
+        "action": "build-shelter",
+        "wood": 54,
+        "stone": 26,
+        "hp": 100
+      },
+      {
+        "t": 36.3,
+        "day": 1,
+        "clock": 0.46,
+        "action": "reinforce-wall",
+        "wood": 54,
+        "stone": 23,
+        "hp": 100
+      },
+      {
+        "t": 48.4,
+        "day": 1,
+        "clock": 0.58,
+        "action": "stoke-fire",
+        "wood": 54,
+        "stone": 23,
+        "hp": 100
+      },
+      {
+        "t": 70,
+        "day": 1,
+        "clock": 0.81,
+        "action": "stoke-fire",
+        "wood": 52,
+        "stone": 23,
+        "hp": 97
+      },
+      {
+        "t": 85.8,
+        "day": 1,
+        "clock": 0.97,
+        "action": "reinforce-wall",
+        "wood": 50,
+        "stone": 20,
+        "hp": 100
+      },
+      {
+        "t": 86.3,
+        "day": 1,
+        "clock": 0.98,
+        "action": "cook-meal",
+        "wood": 50,
+        "stone": 17,
+        "hp": 100
+      },
+      {
+        "t": 158.8,
+        "day": 2,
+        "clock": 0.73,
+        "action": "stoke-fire",
+        "wood": 310,
+        "stone": 17,
+        "hp": 100
+      },
+      {
+        "t": 185.2,
+        "day": 3,
+        "clock": 0.01,
+        "action": "build-beacon",
+        "wood": 321,
+        "stone": 8,
+        "hp": 100
+      },
+      {
+        "t": 240,
+        "day": 3,
+        "clock": 0.58,
+        "action": "light-beacon",
+        "wood": 321,
+        "stone": 8,
+        "hp": 100
+      },
+      {
+        "t": 240,
+        "day": 3,
+        "clock": 0.58,
+        "action": "stoke-fire",
+        "wood": 317,
+        "stone": 8,
+        "hp": 100
+      },
+      {
+        "t": 249.3,
+        "day": 3,
+        "clock": 0.68,
+        "action": "stoke-fire",
+        "wood": 315,
+        "stone": 8,
+        "hp": 100
+      },
+      {
+        "t": 256.7,
+        "day": 3,
+        "clock": 0.75,
+        "action": "stoke-beacon",
+        "wood": 313,
+        "stone": 8,
+        "hp": 79
+      },
+      {
+        "t": 270,
+        "day": 3,
+        "clock": 0.89,
+        "action": "stoke-beacon",
+        "wood": 311,
+        "stone": 8,
+        "hp": 47
+      }
+    ],
+    "player": {
+      "hp": 48,
+      "hunger": 73,
+      "wood": 309,
+      "stone": 8,
+      "berries": 1,
+      "meals": 0,
+      "wolvesSlain": 24
+    },
+    "beacon": {
+      "hp": 114,
+      "fuel": 33,
+      "signal": 31.5,
+      "lit": true,
+      "signalDone": true
+    },
+    "walls": 3,
+    "wallHp": 300
+  }
+}

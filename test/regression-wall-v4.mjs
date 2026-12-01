@@ -51,7 +51,7 @@ console.log('1. wolf bite blocked by a standing wall');
   // there): wolf-to-player distance is 39px, inside lunge bite range, with
   // only wood between. Without a wall check this bite always lands.
   p.x = wall.x; p.y = wall.y;
-  const wolf = placeWolf(world, wall.x - 39, wall.y, 'lunge', 99);
+  const wolf = placeWolf(world, wall.x - 39, wall.y, 'hunt', 99);
   wolf.attackCooldown = 0;
   for (let i = 0; i < Math.floor(3 / STEP); i += 1) {
     stepWorld(world, STEP, idleInput(world), DAY_LENGTH_SECONDS);
@@ -80,6 +80,9 @@ console.log('2. axe cannot hit a wolf through a standing wall');
   world.walls = [];
   p.attackCooldown = 0;
   swingAxe(world, { aimX: wolf.x, aimY: wolf.y });
+  // v9: a combat swing winds up for 0.10s before it lands — run the
+  // simulation so the windup resolves, then check.
+  for (let i = 0; i < Math.floor(0.2 / STEP); i += 1) stepWorld(world, STEP, idleInput(world), DAY_LENGTH_SECONDS);
   check('same swing lands once the wall is gone', wolf.health < 55, `wolf hp=${wolf.health}`);
 }
 

@@ -1,11 +1,18 @@
 // The world of Emberwild: seeded terrain, resource nodes, the day-night clock,
 // and the one step function that advances everything a fixed tick at a time.
-import { ASHSTORM, BEACON, CRAFT, GATHER, NIGHT_END, NIGHT_START, PLAYER, SHELTER, STEP, WORLD_HEIGHT, WORLD_SEED_DEFAULT, WORLD_WIDTH } from './config.js';
-import { makeSeededRandom, randomInt } from './random.js';
-import { spawnWolfPack, stepWolf } from './enemies.js';
+import { ASHSTORM, BEACON, BOSS_NIGHT, CRAFT, FISHING, GATHER, HAZARDS, NIGHT_END, NIGHT_START, PLAYER, REPAIR, SHELTER, STEP, WORLD_HEIGHT, WORLD_SEED_DEFAULT, WORLD_WIDTH } from './config.js';
+import { deriveStream, makeSeededRandom, randomInt, shuffleList } from './random.js';
+import { spawnCycleForNight, spawnWolfPack, stepProjectiles, stepWolf } from './enemies.js';
 import { buildCampfireAt, buildShelter, buildWallAt, buildWorkbenchAt, isFireLit, isFireSheltered, lightTorchAt, refuelCampfire, reinforceWall, wallBetween } from './build.js';
-import { interactBeacon, signalComplete, stepBeacon } from './beacon.js';
-import { cookMeal, eatMeal } from './cooking.js';
+import { interactBeacon, repairBeacon, signalComplete, stepBeacon } from './beacon.js';
+import { cookFishMeal, cookMeal, eatMeal } from './cooking.js';
+import { craftFishingRod, startFishing, stepFishing } from './fishing.js';
+import { startDodge, startSwing, stepAttack, stepDodge } from './combat.js';
+import { scatterZoneNodes, inCold, inHazard, inPoisonFog } from './zones.js';
+import { spawnBoss, stepBoss } from './boss.js';
+import { buildTrap, buildWatchtower, farmAction, stepFarms, stepTraps } from './base.js';
+import { craftArmor, craftAxe, hideDropFor, upgradeWorkbench } from './equipment.js';
+import { stepExertion } from './exertion.js';
 
 export const EVENT_GAME_OVER = 1;
 export const EVENT_DAY_PASSED = 2;
@@ -26,13 +33,25 @@ export function createWorld(seed = WORLD_SEED_DEFAULT) {
     trees: [],
     rocks: [],
     bushes: [],
+    ores: [],
+    herbs: [],
     walls: [],
     fires: [],
     torches: [],
     workbenches: [],
     wolves: [],
+    boss: null,
+    projectiles: [],
+    projectileSeq: 0,
+    watchtowers: [],
+    traps: [],
+    farms: [],
     beacon: null,
     victory: false,
+    fullVictory: false,
+    // Two victory milestones, independent flags: the beacon (survival
+    // ending) and Ashlord's defeat (full campaign completion).
+    progress: { beaconCompleted: false, ashlordDefeated: false },
     particles: [],
     floaters: [],
     log: [],
@@ -42,8 +61,31 @@ export function createWorld(seed = WORLD_SEED_DEFAULT) {
     stormWarned: false,
     wolvesSpawnedTonight: 0,
     ashfangSpawnedTonight: false,
+    bossSpawnedTonight: false,
+    bossRetreated: false,
+    bossSpawnedAt: 0,
+    bossSlainAt: 0,
+    // The nightly spawn queue: the variant mix for this night (v10), built
+    // at nightfall from the gameplay stream.
+    spawnQueue: [],
+    spawnQueueIndex: 0,
+    spawnQueueNight: 0,
     gameOver: false,
     wonDay: 0,
+    // Three independent seeded streams: terrain (map generation), gameplay
+    // (spawns, behaviour transitions) and visual (particles, cosmetics).
+    // A cosmetic change can never steer the simulation.
+    rngTerrain: deriveStream(seed, 1),
+    rngGame: deriveStream(seed, 2),
+    rngVisual: deriveStream(seed, 3),
+    visualDetail: 1,
+    // Beacon siege state: warning window after ignition, and the last time
+    // the beacon took damage (drives the off-screen attack indicator).
+    siegeWarnUntil: 0,
+    beaconAttackedAt: -99,
+    // Fishing state (v8): one active cast at a time, its elapsed time, and
+    // the player's health when the cast started (damage cancels the cast).
+    fishing: { active: false, elapsed: 0, healthAtStart: 0 },
   };
 }
 
@@ -70,20 +112,37 @@ function scatterNodes(random, count, margin, minGap, taken) {
 
 /** Fill a world from its seed: meadow, pond, trees, rocks and berry bushes. */
 export function resetWorld(world) {
-  const random = makeSeededRandom(world.seed);
+  // Fresh streams from the seed: a reset world replays identically.
+  world.rngTerrain = deriveStream(world.seed, 1);
+  world.rngGame = deriveStream(world.seed, 2);
+  world.rngVisual = deriveStream(world.seed, 3);
+  if (world.visualDetail === undefined) world.visualDetail = 1;
+  world.siegeWarnUntil = 0;
+  world.beaconAttackedAt = -99;
+  const random = world.rngTerrain;
   world.time = 0;
   world.day = 1;
   world.clock = 0.08;
   world.trees = [];
   world.rocks = [];
   world.bushes = [];
+  world.ores = [];
+  world.herbs = [];
   world.walls = [];
   world.fires = [];
   world.torches = [];
   world.workbenches = [];
   world.wolves = [];
+  world.boss = null;
+  world.projectiles = [];
+  world.projectileSeq = 0;
+  world.watchtowers = [];
+  world.traps = [];
+  world.farms = [];
   world.beacon = null;
   world.victory = false;
+  world.fullVictory = false;
+  world.progress = { beaconCompleted: false, ashlordDefeated: false };
   world.particles = [];
   world.floaters = [];
   world.log = [];
@@ -93,10 +152,21 @@ export function resetWorld(world) {
   world.stormWarned = false;
   world.wolvesSpawnedTonight = 0;
   world.ashfangSpawnedTonight = false;
+  world.bossSpawnedTonight = false;
+  world.bossRetreated = false;
+  world.bossSpawnedAt = 0;
+  world.bossSlainAt = 0;
+  world.spawnQueue = [];
+  world.spawnQueueIndex = 0;
+  world.spawnQueueNight = 0;
   world.gameOver = false;
   world.wonDay = 0;
   const taken = [{ x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 }];
-  world.pond = { x: WORLD_WIDTH * 0.78, y: WORLD_HEIGHT * 0.24, radius: 150 };
+  // The pond is an ellipse (rx 150, ry 93), not a circle — the shoreline
+  // test in fishing.js uses this exact geometry. It holds 2 fish, restocked
+  // to 2 at every dawn.
+  world.pond = { x: WORLD_WIDTH * 0.78, y: WORLD_HEIGHT * 0.24, radius: 150, ry: 150 * 0.62, fishStock: FISHING.stockMax };
+  world.fishing = { active: false, elapsed: 0, healthAtStart: 0 };
   taken.push({ x: world.pond.x, y: world.pond.y });
   world.trees = scatterNodes(random, 46, 90, 74, taken).map((node) => ({
     ...node, kind: NODE_TREE, hitsLeft: GATHER.treeHits, maxHits: GATHER.treeHits,
@@ -110,12 +180,30 @@ export function resetWorld(world) {
     ...node, kind: NODE_BUSH, hitsLeft: GATHER.bushHits, maxHits: GATHER.bushHits,
     size: randomInt(random, 13, 18), respawnIn: 0, berries: GATHER.bushBerries,
   }));
+  // v10 zone nodes (ore in Frost Ridge, herbs in the Mire): drawn from
+  // their own per-zone streams, so the tree/rock/bush positions above
+  // never move for the same seed.
+  scatterZoneNodes(world);
   world.player = {
     x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 + 40,
     vx: 0, vy: 0, facing: 1, moving: false,
     health: PLAYER.maxHealth, hunger: PLAYER.maxHunger,
     wood: 0, stone: 0, berries: 0, torches: 1, meals: 0, mealsCooked: 0,
+    hasRod: false, fish: 0,
+    // v10 equipment and resources: the axe and armor tiers, ore, hides,
+    // herbs, and cumulative exertion.
+    axeTier: 'stone', armorTier: 'none', ore: 0, hides: 0, herbs: 0,
+    oreGathered: 0, herbsGathered: 0,
+    exertion: 0, lastStrenuousAt: -99,
+    trapsTriggered: 0, farmHarvests: 0,
     attackCooldown: 0, swing: 0, hurtFlash: 0, gatherFlash: 0,
+    // Tactical combat (v9): the swing phase machine, the dodge, and the
+    // counters the decisive experiment measures. All of it is simulation
+    // state, so it all enters the gameplay hash below.
+    attackPhase: 'idle', attackTimer: 0, attackDir: 0, attackTarget: null,
+    attackHitDone: false, attackBuffer: 0,
+    dodgeTimer: 0, dodgeCooldown: 0, dodgeDirX: 1, dodgeDirY: 0,
+    dodges: 0, counterattacks: 0, bitesTaken: 0, biteDamage: 0, dodgeHungerSpent: 0,
     wolvesSlain: 0, woodGathered: 0, stoneGathered: 0, berriesGathered: 0,
     builtCount: 0, daysSurvived: 0,
   };
@@ -189,12 +277,17 @@ export function addFloater(world, x, y, text, colour) {
 }
 
 export function addParticles(world, x, y, colour, count, speed) {
-  for (let i = 0; i < count; i += 1) {
-    const angle = Math.random() * Math.PI * 2;
-    const power = (0.3 + Math.random() * 0.7) * (speed || 60);
+  // Particle count scales with the visual detail level; the visual stream
+  // supplies every random draw, so detail never touches gameplay.
+  const detail = world.visualDetail === undefined ? 1 : world.visualDetail;
+  const n = Math.round(count * detail);
+  const random = world.rngVisual || Math.random;
+  for (let i = 0; i < n; i += 1) {
+    const angle = random() * Math.PI * 2;
+    const power = (0.3 + random() * 0.7) * (speed || 60);
     world.particles.push({
       x, y, vx: Math.cos(angle) * power, vy: Math.sin(angle) * power,
-      life: 0.5 + Math.random() * 0.4, maxLife: 0.9, colour, size: 2 + Math.random() * 3,
+      life: 0.5 + random() * 0.4, maxLife: 0.9, colour, size: 2 + random() * 3,
     });
   }
 }
@@ -204,8 +297,136 @@ export function distance(ax, ay, bx, by) {
   return Math.hypot(ax - bx, ay - by);
 }
 
+/** A canonical hash of the gameplay state only: positions, health, resources,
+ * structure state, wolves, the beacon, day and clock. Particles, floaters,
+ * log lines and camera shake are cosmetic and never enter the hash, so a
+ * different particle count must produce the same hash. Numbers are rounded
+ * to 4 decimals so the hash is a stable string, not a float parade.
+ *
+ * v10 expands the hash: equipment (axe/armor tier, ore, hides, herbs),
+ * zone nodes, crop timers, trap state, projectiles, the boss, the two
+ * victory flags, exertion, and the terrain + gameplay RNG states. The
+ * VISUAL stream's state is deliberately NOT hashed — a different particle
+ * count must never change the gameplay hash. */
+export function gameplayHash(world) {
+  const r = (n) => Math.round(n * 10000) / 10000;
+  const rngState = (stream) => (stream && stream.state !== undefined ? stream.state : 'x');
+  const parts = [
+    `t${r(world.time)}d${world.day}c${r(world.clock)}`,
+    `v${world.victory ? 1 : 0}o${world.gameOver ? 1 : 0}`,
+    `G${world.progress.beaconCompleted ? 1 : 0},${world.progress.ashlordDefeated ? 1 : 0},${world.fullVictory ? 1 : 0}`,
+    `R${rngState(world.rngTerrain)},${rngState(world.rngGame)}`,
+  ];
+  const p = world.player;
+  if (p) {
+    parts.push(`p${r(p.x)},${r(p.y)},${r(p.health)},${r(p.hunger)},${p.wood},${p.stone},${p.berries},${p.meals},${p.torches},${p.wolvesSlain},${p.woodGathered},${p.stoneGathered},${p.berriesGathered},${p.builtCount},${r(p.attackCooldown)},${p.hasRod ? 1 : 0},${p.fish}`);
+    // Combat state is gameplay: a dodge, a windup or a counterattack
+    // changes the hash, while particles and shake never do.
+    parts.push(`C${p.attackPhase},${r(p.attackTimer)},${r(p.attackDir)},${r(p.dodgeCooldown)},${r(p.dodgeTimer)},${r(p.dodgeDirX)},${r(p.dodgeDirY)},${p.dodges},${p.counterattacks},${p.bitesTaken},${r(p.biteDamage)},${p.dodgeHungerSpent}`);
+    // v10 equipment + exertion: the axe and armor tiers, ore, hides,
+    // herbs, and the cumulative exertion value.
+    parts.push(`E${p.axeTier || 'stone'},${p.armorTier || 'none'},${p.ore},${p.hides},${p.herbs},${p.oreGathered},${p.herbsGathered},${r(p.exertion || 0)},${r(p.lastStrenuousAt || 0)},${p.trapsTriggered || 0},${p.farmHarvests || 0}`);
+  }
+  // The pond stock and the cast state are gameplay: a fish caught or a cast
+  // in progress changes the hash, while ripples and splashes never do.
+  if (world.pond) parts.push(`P${world.pond.fishStock}`);
+  if (world.fishing) parts.push(`F${world.fishing.active ? 1 : 0},${r(world.fishing.elapsed)}`);
+  for (const w of world.wolves) {
+    parts.push(`w${r(w.x)},${r(w.y)},${r(w.health)},${w.state},${r(w.stateTime)},${w.variant},${w.siege ? 1 : 0},${r(w.attackCooldown)},${r(w.attackDir || 0)},${w.attackHitDone ? 1 : 0},${r(w.projectileCooldown || 0)},${r(w.emergeX || 0)},${r(w.emergeY || 0)}`);
+  }
+  // Ashlord: position, health, attack state, pattern and count — the boss
+  // is a separate entity, so it hashes separately from the pack.
+  if (world.boss) {
+    const b = world.boss;
+    parts.push(`K${r(b.x)},${r(b.y)},${r(b.health)},${b.state},${r(b.stateTime)},${r(b.attackDir || 0)},${b.attackPattern || '-'},${b.attackCount},${b.attackHitDone ? 1 : 0},${r(b.attackCooldown)}`);
+  }
+  // Spitter projectiles: fixed-tick flight, so every coordinate matters.
+  for (const pr of world.projectiles || []) {
+    parts.push(`J${r(pr.x)},${r(pr.y)},${r(pr.vx)},${r(pr.vy)},${pr.damage},${pr.id}`);
+  }
+  for (const wall of world.walls) parts.push(`W${r(wall.x)},${r(wall.y)},${r(wall.health)},${wall.reinforced ? 1 : 0}`);
+  for (const f of world.fires) parts.push(`f${r(f.x)},${r(f.y)},${r(f.fuel)},${f.dead ? 1 : 0},${f.shelter ? 1 : 0}`);
+  for (const t of world.torches) parts.push(`T${r(t.x)},${r(t.y)},${r(t.life)}`);
+  for (const b of world.workbenches) parts.push(`b${r(b.x)},${r(b.y)},${b.tier || 1}`);
+  for (const t of world.watchtowers || []) parts.push(`A${r(t.x)},${r(t.y)}`);
+  for (const t of world.traps || []) parts.push(`t${r(t.x)},${r(t.y)},${t.armed ? 1 : 0},${t.id}`);
+  for (const f of world.farms || []) parts.push(`H${r(f.x)},${r(f.y)},${f.planted ? 1 : 0},${r(f.growUntil || 0)},${f.ready ? 1 : 0}`);
+  const beacon = world.beacon;
+  if (beacon) parts.push(`B${r(beacon.x)},${r(beacon.y)},${r(beacon.health)},${r(beacon.fuel)},${r(beacon.signal)},${beacon.lit ? 1 : 0},${beacon.signalDone ? 1 : 0}`);
+  for (const list of [world.trees, world.rocks, world.bushes, world.ores || [], world.herbs || []]) {
+    for (const node of list) parts.push(`n${node.kind[0]}${node.hitsLeft}`);
+  }
+  const s = parts.join('|');
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i += 1) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16);
+}
+
+/** Build tonight's spawn queue: the variant mix for the night, Ashfang
+ * first, the rest shuffled from the gameplay stream. Called at nightfall,
+ * so the queue exists before the first spawn of the night. The night it
+ * was built for is recorded, so a missed nightfall edge (the clock already
+ * at NIGHT_START when the world was made) cannot leave the night without
+ * its Ashfang — see nextSpawnVariant. */
+export function buildSpawnQueue(world) {
+  const cycle = spawnCycleForNight(world.day);
+  const rest = shuffleList(world.rngGame, cycle.slice(1));
+  world.spawnQueue = [cycle[0], ...rest];
+  world.spawnQueueIndex = 0;
+  world.spawnQueueNight = world.day;
+}
+
+/** The next variant to spawn: the queue in order, refilled (without the
+ * Ashfang — exactly one hunts each night) when it empties. If the queue
+ * was never built for THIS night (a missed nightfall edge), build the full
+ * queue first — the Ashfang must not be silently lost. */
+export function nextSpawnVariant(world) {
+  if (world.spawnQueueNight !== world.day) {
+    buildSpawnQueue(world);
+  } else if (!world.spawnQueue || world.spawnQueueIndex >= world.spawnQueue.length) {
+    const cycle = spawnCycleForNight(world.day).filter((v) => v !== 'ashfang');
+    world.spawnQueue = shuffleList(world.rngGame, cycle);
+    world.spawnQueueIndex = 0;
+  }
+  const variant = world.spawnQueue[world.spawnQueueIndex];
+  world.spawnQueueIndex += 1;
+  return variant;
+}
+
+/** The Beacon Siege assignment: while the beacon burns, the nearest ordinary
+ * wolves inside 560px are assigned to the siege, at most 2. Assignment never
+ * spawns anything — it only re-targets wolves that already exist. When the
+ * beacon goes out or is destroyed, every siege flag clears. */
+export function assignSiegeWolves(world) {
+  const beacon = world.beacon;
+  const lit = !!beacon && beacon.lit === true && beacon.fuel > 0;
+  if (!lit) {
+    for (const wolf of world.wolves) wolf.siege = false;
+    return;
+  }
+  let assigned = 0;
+  for (const wolf of world.wolves) {
+    if (wolf.variant === 'wolf' && wolf.siege) assigned += 1;
+  }
+  while (assigned < 2) {
+    let best = null;
+    let bestDist = 560;
+    for (const wolf of world.wolves) {
+      if (wolf.variant !== 'wolf' || wolf.siege) continue;
+      const d = Math.hypot(wolf.x - beacon.x, wolf.y - beacon.y);
+      if (d < bestDist) { bestDist = d; best = wolf; }
+    }
+    if (!best) break;
+    best.siege = true;
+    assigned += 1;
+  }
+}
+
 function regrowNodes(world, dt) {
-  for (const list of [world.trees, world.rocks, world.bushes]) {
+  for (const list of [world.trees, world.rocks, world.bushes, world.ores || [], world.herbs || []]) {
     for (const node of list) {
       if (node.hitsLeft > 0) continue;
       node.respawnIn -= dt;
@@ -229,11 +450,11 @@ function burnFires(world, dt) {
       pushLog(world, 'A campfire burned out — stoke it with wood (X).');
       continue;
     }
-    if (Math.random() < dt * 6) {
+    if (world.rngVisual() < dt * 6) {
       world.particles.push({
-        x: fire.x + (Math.random() - 0.5) * 14, y: fire.y - 6,
-        vx: (Math.random() - 0.5) * 12, vy: -28 - Math.random() * 22,
-        life: 0.6 + Math.random() * 0.4, maxLife: 1, colour: '#ffb347', size: 2 + Math.random() * 3,
+        x: fire.x + (world.rngVisual() - 0.5) * 14, y: fire.y - 6,
+        vx: (world.rngVisual() - 0.5) * 12, vy: -28 - world.rngVisual() * 22,
+        life: 0.6 + world.rngVisual() * 0.4, maxLife: 1, colour: '#ffb347', size: 2 + world.rngVisual() * 3,
       });
     }
   }
@@ -260,17 +481,32 @@ function advanceClock(world, dt, dayLength) {
     world.player.daysSurvived += 1;
     world.wolvesSpawnedTonight = 0;
     world.ashfangSpawnedTonight = false;
+    world.bossSpawnedTonight = false;
     world.nightAnnounced = false;
     world.stormWarned = false;
-    // The Beacon of Dawn: a completed signal + a standing beacon + a living
-    // player at dawn = victory. The signal is spent, so the objective can be
-    // earned again on a later night; the win screen offers to keep surviving.
-    if (signalComplete(world) && world.player.health > 0) {
-      world.beacon.signalDone = false;
-      world.beacon.signal = 0;
-      world.victory = true;
-      world.wonDay = world.day - 1;
-      pushLog(world, 'Dawn breaks on the signal — you did it!');
+    // Dawn restocks the pond to 2 fish, once per new day.
+    world.pond.fishStock = FISHING.stockMax;
+    // Two victory milestones, independent flags:
+    // - Ashlord defeated + alive at dawn = the full campaign is won.
+    // - A completed signal + a standing beacon + a living player at dawn
+    //   = the beacon (survival) ending. The signal is spent, so the
+    //   objective can be earned again on a later night; the win screen
+    //   offers to keep surviving — and to prepare for Night 5.
+    // The boss flag takes precedence when both are true on the same dawn.
+    if (world.player.health > 0) {
+      if (world.progress.ashlordDefeated) {
+        world.victory = true;
+        world.fullVictory = true;
+        world.wonDay = world.day - 1;
+        pushLog(world, 'Dawn breaks on a world without Ashlord — the campaign is won!');
+      } else if (signalComplete(world)) {
+        world.beacon.signalDone = false;
+        world.beacon.signal = 0;
+        world.victory = true;
+        world.wonDay = world.day - 1;
+        world.progress.beaconCompleted = true;
+        pushLog(world, 'Dawn breaks on the signal — you did it!');
+      }
     }
     pushLog(world, `Day ${world.day} — you survived the night! (+100)`);
     return EVENT_DAY_PASSED;
@@ -286,6 +522,8 @@ function advanceClock(world, dt, dayLength) {
   if (!world.nightAnnounced && before < NIGHT_START && world.clock >= NIGHT_START) {
     world.nightAnnounced = true;
     world.nightStartTime = world.time;
+    // Nightfall: build tonight's spawn queue (the variant mix).
+    buildSpawnQueue(world);
     pushLog(world, isStormNight(world)
       ? 'The Ashstorm is here — cold rain! Stay under a shelter.'
       : 'Night falls — wolves are coming. Stay by the fire!');
@@ -299,10 +537,24 @@ function drainHunger(world, dt) {
   // An exposed player drains hunger 1.25x in the Ashstorm; under a shelter
   // roof the drain stays normal.
   const storm = stormActive(world) && !playerShelteredFromStorm(world) ? ASHSTORM.hungerMultiplier : 1;
-  player.hunger = Math.max(0, player.hunger - drain * storm * dt);
+  // Frost Ridge cold: hunger drains 1.5x in the mountains.
+  const cold = inCold(player.x, player.y) ? HAZARDS.coldHungerMultiplier : 1;
+  player.hunger = Math.max(0, player.hunger - drain * storm * cold * dt);
   if (player.hunger <= 0) {
     player.health = Math.max(0, player.health - PLAYER.starveDamagePerSecond * dt);
-    if (Math.random() < dt * 0.5) pushLog(world, 'You are starving — eat berries (F)!');
+    if (world.rngVisual() < dt * 0.5) pushLog(world, 'You are starving — eat berries (F)!');
+  }
+}
+
+/** Zone hazards, one tick: deep-Mire poison fog drains 1 HP/s. Cold has
+ * no direct HP cost — it drains hunger (see drainHunger). Neither is
+ * reduced by armor: they are environmental, not combat. */
+function stepHazards(world, dt) {
+  const player = world.player;
+  if (player.health <= 0) return;
+  if (inPoisonFog(player.x, player.y)) {
+    player.health = Math.max(0, player.health - HAZARDS.poisonDamagePerSecond * dt);
+    if (world.rngVisual() < dt * 0.5) pushLog(world, 'Poison fog burns your lungs — get out of the deep Mire!');
   }
 }
 
@@ -327,15 +579,29 @@ export function stepWorld(world, dt, input, dayLength) {
 
   const player = world.player;
   if (player.attackCooldown > 0) player.attackCooldown -= dt;
+  if (player.dodgeCooldown > 0) player.dodgeCooldown -= dt;
   if (player.swing > 0) player.swing -= dt;
   if (player.hurtFlash > 0) player.hurtFlash -= dt;
   if (player.gatherFlash > 0) player.gatherFlash -= dt;
   if (world.shake > 0) world.shake = Math.max(0, world.shake - dt * 3);
 
+  // Combat phase machine: the windup resolves into a hit, the recovery
+  // runs out, and a buffered press fires the moment the swing is ready
+  // again. It runs before the frame's swing input, so a swing started
+  // this tick runs its full windup.
+  stepAttack(world, dt, input);
+  // Dodge (Space one-shot): it replaces this tick's movement, and it
+  // cancels a fishing cast and any attack windup in progress.
+  if (input.dodge) startDodge(world, input);
+
   // Movement: input.mx/my are -1..1 axes, clamped to the world edge.
-  const moving = input.mx !== 0 || input.my !== 0;
-  player.moving = moving;
-  if (moving) {
+  // A dodge in progress owns the movement instead of the keys.
+  const dodging = player.dodgeTimer > 0;
+  const moving = !dodging && (input.mx !== 0 || input.my !== 0);
+  player.moving = moving || dodging;
+  if (dodging) {
+    stepDodge(world, dt);
+  } else if (moving) {
     const length = Math.hypot(input.mx, input.my) || 1;
     player.x += (input.mx / length) * PLAYER.speed * dt;
     player.y += (input.my / length) * PLAYER.speed * dt;
@@ -377,33 +643,65 @@ export function stepWorld(world, dt, input, dayLength) {
   if (input.reinforce) reinforceWall(world);
   if (input.shelter) buildShelter(world);
   if (input.beacon) interactBeacon(world);
-  if (input.gather || input.attack) swingAxe(world, input);
+  if (input.repair) repairBeacon(world);
+  if (input.craftRod) craftFishingRod(world);
+  if (input.fish) startFishing(world);
+  if (input.cookFish) cookFishMeal(world);
+  if (input.upgradeBench) upgradeWorkbench(world);
+  if (input.craftAxe) craftAxe(world);
+  if (input.craftArmor) craftArmor(world);
+  if (input.buildWatchtower) buildWatchtower(world);
+  if (input.buildTrap) buildTrap(world);
+  if (input.farm) farmAction(world);
+  if (input.gather || input.attack) startSwing(world, input);
 
-  // Wolves: spawn at nightfall and whenever the pack thins out. From Night 2
-  // on, one wolf of the night is an Ashfang instead of an ordinary wolf: the
-  // pack never grows, it gets worse.
+  // Cumulative exertion (v10): recovery only runs while the player is
+  // stationary and inactive; attacking, gathering, dodging, fishing, and
+  // walking through a hazard all block it. The call sits after the
+  // input handling, so this tick's actions are visible to it.
+  {
+    const active = player.attackPhase !== 'idle' || player.dodgeTimer > 0
+      || (world.fishing && world.fishing.active) || input.gather || input.attack || input.dodge;
+    stepExertion(world, dt, { moving: player.moving, active, inHazard: inHazard(player.x, player.y) });
+  }
+
+  // Wolves: spawn at nightfall and whenever the pack thins out. The pack
+  // never grows — the nightly spawn QUEUE decides the mix, and the new
+  // enemies replace ordinary wolves inside it: an elite from Night 3, a
+  // spitter from Night 4, a burrower from Night 5, one Ashfang per night
+  // from Night 2 on.
   if (isNight(world)) {
+    // Ashlord (Night 5+): one active at most, and a retreated encounter
+    // retries on a later night — the boss is not part of the pack cap.
+    if (world.day >= BOSS_NIGHT && !world.boss && !world.progress.ashlordDefeated && !world.bossSpawnedTonight) {
+      spawnBoss(world);
+    }
     const want = 2 + Math.min(4, world.day);
     if (world.wolves.length < want && world.time - (world.lastSpawn || 0) > 4) {
       world.lastSpawn = world.time;
       // Never overshoot the night's cap: a pack of 1-2 that would push past
-      // `want` is trimmed, so the Ashfang replacement never grows the pack.
-      const count = Math.min(1 + Math.floor(Math.random() * 2), want - world.wolves.length);
-      if (world.day >= 2 && !world.ashfangSpawnedTonight) {
-        world.ashfangSpawnedTonight = true;
-        if (count > 1) spawnWolfPack(world, count - 1);
-        spawnWolfPack(world, 1, 'ashfang');
-      } else {
-        spawnWolfPack(world, count);
+      // `want` is trimmed, so the new variants never grow the pack.
+      const count = Math.min(1 + Math.floor(world.rngGame() * 2), want - world.wolves.length);
+      for (let i = 0; i < count; i += 1) {
+        const variant = nextSpawnVariant(world);
+        if (variant === 'ashfang') world.ashfangSpawnedTonight = true;
+        spawnWolfPack(world, 1, variant);
       }
     }
   }
+  // The Beacon Siege: while the beacon burns, up to 2 ordinary wolves are
+  // assigned to it; assignment happens before the wolves step, so a newly
+  // assigned wolf acts as a siege wolf on the same tick.
+  assignSiegeWolves(world);
   for (let i = world.wolves.length - 1; i >= 0; i -= 1) {
     const wolf = world.wolves[i];
     const result = stepWolf(world, wolf, dt);
     if (result === 'slain') {
       world.wolves.splice(i, 1);
       player.wolvesSlain += 1;
+      // Deterministic hide drops (v10): every slain wolf leaves a hide,
+      // no roll — an Ashfang leaves two.
+      player.hides += hideDropFor(wolf.variant);
       events |= EVENT_WOLF_SLAIN;
       addFloater(world, wolf.x, wolf.y - 20, '+25', '#ffd166');
       pushLog(world, 'Wolf driven off! (+25)');
@@ -412,6 +710,23 @@ export function stepWorld(world, dt, input, dayLength) {
       world.wolves.splice(i, 1);
     }
   }
+  // Ashlord (v10): the boss steps on its own machine. A slain boss sets
+  // the defeat flag; a retreated boss retries on a later night. The boss
+  // is stepped AFTER the pack, so a killing blow from the player (which
+  // resolves earlier in the tick) is processed first — see boss.js.
+  if (world.boss) {
+    const bossResult = stepBoss(world, dt);
+    if (bossResult === 'slain') {
+      events |= EVENT_WOLF_SLAIN;
+      addFloater(world, player.x, player.y - 40, 'ASHLORD SLAIN!', '#ff7a1a');
+    }
+  }
+  // Spitter projectiles: fixed-tick flight, wall collision, player hits.
+  stepProjectiles(world, dt);
+  // Traps: atomic activation, in stable order.
+  stepTraps(world);
+  // Farm plots: a planted plot whose deadline passed is ready to harvest.
+  stepFarms(world);
   // Walls chewed to nothing are gone.
   for (let i = world.walls.length - 1; i >= 0; i -= 1) {
     if (world.walls[i].health <= 0) {
@@ -421,11 +736,15 @@ export function stepWorld(world, dt, input, dayLength) {
       world.walls[i].flash -= dt;
     }
   }
+  // Fishing runs after the wolves step, so a bite that lands this tick
+  // cancels the cast on the same tick instead of one tick late.
+  stepFishing(world, dt, input);
 
   regrowNodes(world, dt);
   burnFires(world, dt);
   burnTorches(world, dt);
   stepBeacon(world, dt, stormActive(world));
+  stepHazards(world, dt);
   drainHunger(world, dt);
   warmByFire(world, dt);
 
@@ -451,87 +770,35 @@ export function stepWorld(world, dt, input, dayLength) {
   return events;
 }
 
-/** Eat one berry: restores hunger and a little health. */
+/** Eat one berry — or, with no berries, one herb from the Mire: restores
+ * hunger and a little health. Herbs are the weaker food (+12 hunger,
+ * +8 HP); a berry is always eaten first. */
 export function eatBerries(world) {
   const player = world.player;
-  if (player.berries <= 0) {
-    pushLog(world, 'No berries — gather them from berry bushes.');
-    return false;
+  if (player.berries > 0) {
+    if (player.hunger >= PLAYER.maxHunger && player.health >= PLAYER.maxHealth) return false;
+    player.berries -= 1;
+    player.hunger = Math.min(PLAYER.maxHunger, player.hunger + 34);
+    player.health = Math.min(PLAYER.maxHealth, player.health + 6);
+    addFloater(world, player.x, player.y - 28, '+34 hunger', '#9dff8a');
+    addParticles(world, player.x, player.y, '#9dff8a', 8, 40);
+    return true;
   }
-  if (player.hunger >= PLAYER.maxHunger && player.health >= PLAYER.maxHealth) return false;
-  player.berries -= 1;
-  player.hunger = Math.min(PLAYER.maxHunger, player.hunger + 34);
-  player.health = Math.min(PLAYER.maxHealth, player.health + 6);
-  addFloater(world, player.x, player.y - 28, '+34 hunger', '#9dff8a');
-  addParticles(world, player.x, player.y, '#9dff8a', 8, 40);
-  return true;
+  if (player.herbs > 0) {
+    if (player.hunger >= PLAYER.maxHunger && player.health >= PLAYER.maxHealth) return false;
+    player.herbs -= 1;
+    player.hunger = Math.min(PLAYER.maxHunger, player.hunger + 12);
+    player.health = Math.min(PLAYER.maxHealth, player.health + 8);
+    addFloater(world, player.x, player.y - 28, '+12 hunger', '#7ddc8a');
+    addParticles(world, player.x, player.y, '#7ddc8a', 8, 40);
+    return true;
+  }
+  pushLog(world, 'No berries — gather them from berry bushes.');
+  return false;
 }
 
-/** The axe swing: harvests the nearest node in range, or hits the nearest wolf. */
+/** The axe swing: combat or gather, decided in combat.js (v9). Kept
+ * exported for the old tests, which call it directly. */
 export function swingAxe(world, input) {
-  const player = world.player;
-  if (player.attackCooldown > 0) return;
-  player.attackCooldown = PLAYER.attackCooldown;
-  player.swing = 0.22;
-  const aimX = input.aimX !== undefined ? input.aimX : player.x + player.facing * 60;
-  const aimY = input.aimY !== undefined ? input.aimY : player.y;
-
-  // Wolves first: a swing that can reach a wolf always hits the wolf — unless
-  // a standing wall stands between the player and the wolf.
-  let bestWolf = null;
-  let bestWolfDist = PLAYER.attackRange + 30;
-  for (const wolf of world.wolves) {
-    const d = distance(player.x, player.y, wolf.x, wolf.y);
-    if (d < bestWolfDist && !wallBetween(world, player.x, player.y, wolf.x, wolf.y)) { bestWolfDist = d; bestWolf = wolf; }
-  }
-  if (bestWolf) {
-    bestWolf.health -= PLAYER.attackDamage;
-    bestWolf.flash = 0.2;
-    bestWolf.x += (bestWolf.x - player.x) / (bestWolfDist || 1) * 26;
-    bestWolf.y += (bestWolf.y - player.y) / (bestWolfDist || 1) * 26;
-    addParticles(world, bestWolf.x, bestWolf.y, '#ff6b6b', 10, 90);
-    world.shake = 0.5;
-    return;
-  }
-
-  // Otherwise harvest the nearest living node the player can actually reach:
-  // the node must be within the player's gather range, not just near the mouse,
-  // and no standing wall may stand between the player and the node.
-  const nodes = [...world.trees, ...world.rocks, ...world.bushes];
-  let best = null;
-  let bestDist = Infinity;
-  for (const node of nodes) {
-    if (node.hitsLeft <= 0) continue;
-    const reach = distance(player.x, player.y, node.x, node.y);
-    if (reach > PLAYER.gatherRange) continue;
-    if (wallBetween(world, player.x, player.y, node.x, node.y)) continue;
-    const d = distance(aimX, aimY, node.x, node.y);
-    if (d < bestDist) { bestDist = d; best = node; }
-  }
-  if (!best) {
-    // A swing at nothing still stirs the air; the player learns the range fast.
-    return;
-  }
-  player.gatherFlash = 0.15;
-  best.hitsLeft -= 1;
-  if (best.kind === NODE_TREE) {
-    player.wood += GATHER.treeWood;
-    player.woodGathered += GATHER.treeWood;
-    addFloater(world, best.x, best.y - 30, `+${GATHER.treeWood} wood`, '#ffd166');
-    addParticles(world, best.x, best.y, '#8a5a2b', 8, 70);
-  } else if (best.kind === NODE_ROCK) {
-    player.stone += GATHER.rockStone;
-    player.stoneGathered += GATHER.rockStone;
-    addFloater(world, best.x, best.y - 30, `+${GATHER.rockStone} stone`, '#cfd8dc');
-    addParticles(world, best.x, best.y, '#9aa5ad', 8, 70);
-  } else {
-    player.berries += GATHER.bushBerries;
-    player.berriesGathered += GATHER.bushBerries;
-    addFloater(world, best.x, best.y - 30, `+${GATHER.bushBerries} berries`, '#ff7b9c');
-    addParticles(world, best.x, best.y, '#ff7b9c', 8, 70);
-  }
-  if (best.hitsLeft <= 0) {
-    best.respawnIn = GATHER.respawnSeconds;
-    pushLog(world, best.kind === NODE_TREE ? 'Tree felled — it will regrow.' : best.kind === NODE_ROCK ? 'Rock mined out — it will regrow.' : 'Bush picked clean — berries regrow.');
-  }
+  startSwing(world, input);
 }

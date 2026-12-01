@@ -1,0 +1,523 @@
+{
+  "1-cover.jpg": {
+    "seed": 7,
+    "steps": 16820,
+    "seconds": 280.3,
+    "timeAway": 73.4,
+    "victory": true,
+    "gameOver": false,
+    "stalled": false,
+    "day": 4,
+    "clock": 0,
+    "repairs": 0,
+    "recoveries": 0,
+    "fishMode": "day",
+    "combatMode": "tactical",
+    "dodges": 17,
+    "counterattacks": 16,
+    "bitesTaken": 6,
+    "biteDamage": 57,
+    "dodgeHungerSpent": 34,
+    "fishCaught": true,
+    "fishMealsCooked": 1,
+    "actions": [
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "build-workbench",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "craft-rod",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 11.3,
+        "day": 1,
+        "clock": 0.2,
+        "action": "catch-fish",
+        "wood": 14,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 13.9,
+        "day": 1,
+        "clock": 0.22,
+        "action": "cook-fish-meal",
+        "wood": 14,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 23.8,
+        "day": 1,
+        "clock": 0.33,
+        "action": "build-wall",
+        "wood": 39,
+        "stone": 12,
+        "hp": 100
+      },
+      {
+        "t": 39.3,
+        "day": 1,
+        "clock": 0.49,
+        "action": "build-shelter",
+        "wood": 52,
+        "stone": 27,
+        "hp": 100
+      },
+      {
+        "t": 40.1,
+        "day": 1,
+        "clock": 0.5,
+        "action": "reinforce-wall",
+        "wood": 52,
+        "stone": 24,
+        "hp": 100
+      },
+      {
+        "t": 40.9,
+        "day": 1,
+        "clock": 0.51,
+        "action": "cook-meal",
+        "wood": 52,
+        "stone": 18,
+        "hp": 100
+      },
+      {
+        "t": 70,
+        "day": 1,
+        "clock": 0.81,
+        "action": "stoke-fire",
+        "wood": 71,
+        "stone": 21,
+        "hp": 96
+      },
+      {
+        "t": 185.2,
+        "day": 3,
+        "clock": 0.01,
+        "action": "build-beacon",
+        "wood": 340,
+        "stone": 12,
+        "hp": 100
+      },
+      {
+        "t": 240,
+        "day": 3,
+        "clock": 0.58,
+        "action": "light-beacon",
+        "wood": 340,
+        "stone": 12,
+        "hp": 100
+      },
+      {
+        "t": 256.7,
+        "day": 3,
+        "clock": 0.75,
+        "action": "stoke-beacon",
+        "wood": 336,
+        "stone": 12,
+        "hp": 88
+      },
+      {
+        "t": 270,
+        "day": 3,
+        "clock": 0.89,
+        "action": "stoke-beacon",
+        "wood": 334,
+        "stone": 12,
+        "hp": 85
+      }
+    ],
+    "player": {
+      "hp": 76,
+      "hunger": 67,
+      "wood": 332,
+      "stone": 12,
+      "berries": 2,
+      "fish": 0,
+      "hasRod": true,
+      "meals": 0,
+      "wolvesSlain": 25
+    },
+    "beacon": {
+      "hp": 120,
+      "fuel": 29,
+      "signal": 0,
+      "lit": false,
+      "signalDone": false
+    },
+    "walls": 3,
+    "wallHp": 252
+  },
+  "2-gather.jpg": {
+    "seed": 7,
+    "steps": 560,
+    "seconds": 9.3,
+    "timeAway": 2.9,
+    "victory": false,
+    "gameOver": false,
+    "stalled": false,
+    "day": 1,
+    "clock": 0.18,
+    "repairs": 0,
+    "recoveries": 0,
+    "fishMode": "day",
+    "combatMode": "tactical",
+    "dodges": 0,
+    "counterattacks": 0,
+    "bitesTaken": 0,
+    "biteDamage": 0,
+    "dodgeHungerSpent": 0,
+    "fishCaught": false,
+    "fishMealsCooked": 0,
+    "actions": [
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "build-workbench",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "craft-rod",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      }
+    ],
+    "player": {
+      "hp": 100,
+      "hunger": 95,
+      "wood": 14,
+      "stone": 0,
+      "berries": 0,
+      "fish": 0,
+      "hasRod": true,
+      "meals": 0,
+      "wolvesSlain": 0
+    },
+    "beacon": null,
+    "walls": 0,
+    "wallHp": 0
+  },
+  "3-night.jpg": {
+    "seed": 7,
+    "steps": 14729,
+    "seconds": 245.5,
+    "timeAway": 72,
+    "victory": false,
+    "gameOver": false,
+    "stalled": false,
+    "day": 3,
+    "clock": 0.64,
+    "repairs": 0,
+    "recoveries": 0,
+    "fishMode": "day",
+    "combatMode": "tactical",
+    "dodges": 9,
+    "counterattacks": 7,
+    "bitesTaken": 3,
+    "biteDamage": 27,
+    "dodgeHungerSpent": 18,
+    "fishCaught": true,
+    "fishMealsCooked": 1,
+    "actions": [
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "build-workbench",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "craft-rod",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 11.3,
+        "day": 1,
+        "clock": 0.2,
+        "action": "catch-fish",
+        "wood": 14,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 13.9,
+        "day": 1,
+        "clock": 0.22,
+        "action": "cook-fish-meal",
+        "wood": 14,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 23.8,
+        "day": 1,
+        "clock": 0.33,
+        "action": "build-wall",
+        "wood": 39,
+        "stone": 12,
+        "hp": 100
+      },
+      {
+        "t": 39.3,
+        "day": 1,
+        "clock": 0.49,
+        "action": "build-shelter",
+        "wood": 52,
+        "stone": 27,
+        "hp": 100
+      },
+      {
+        "t": 40.1,
+        "day": 1,
+        "clock": 0.5,
+        "action": "reinforce-wall",
+        "wood": 52,
+        "stone": 24,
+        "hp": 100
+      },
+      {
+        "t": 40.9,
+        "day": 1,
+        "clock": 0.51,
+        "action": "cook-meal",
+        "wood": 52,
+        "stone": 18,
+        "hp": 100
+      },
+      {
+        "t": 70,
+        "day": 1,
+        "clock": 0.81,
+        "action": "stoke-fire",
+        "wood": 71,
+        "stone": 21,
+        "hp": 96
+      },
+      {
+        "t": 185.2,
+        "day": 3,
+        "clock": 0.01,
+        "action": "build-beacon",
+        "wood": 340,
+        "stone": 12,
+        "hp": 100
+      },
+      {
+        "t": 240,
+        "day": 3,
+        "clock": 0.58,
+        "action": "light-beacon",
+        "wood": 340,
+        "stone": 12,
+        "hp": 100
+      }
+    ],
+    "player": {
+      "hp": 100,
+      "hunger": 47,
+      "wood": 336,
+      "stone": 12,
+      "berries": 4,
+      "fish": 0,
+      "hasRod": true,
+      "meals": 0,
+      "wolvesSlain": 15
+    },
+    "beacon": {
+      "hp": 120,
+      "fuel": 37,
+      "signal": 5.5,
+      "lit": true,
+      "signalDone": false
+    },
+    "walls": 3,
+    "wallHp": 288
+  },
+  "4-build.jpg": {
+    "seed": 7,
+    "steps": 16321,
+    "seconds": 272,
+    "timeAway": 73.4,
+    "victory": false,
+    "gameOver": false,
+    "stalled": false,
+    "day": 3,
+    "clock": 0.91,
+    "repairs": 0,
+    "recoveries": 0,
+    "fishMode": "day",
+    "combatMode": "tactical",
+    "dodges": 16,
+    "counterattacks": 15,
+    "bitesTaken": 5,
+    "biteDamage": 48,
+    "dodgeHungerSpent": 32,
+    "fishCaught": true,
+    "fishMealsCooked": 1,
+    "actions": [
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "build-workbench",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 5.2,
+        "day": 1,
+        "clock": 0.13,
+        "action": "craft-rod",
+        "wood": 18,
+        "stone": 2,
+        "hp": 100
+      },
+      {
+        "t": 11.3,
+        "day": 1,
+        "clock": 0.2,
+        "action": "catch-fish",
+        "wood": 14,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 13.9,
+        "day": 1,
+        "clock": 0.22,
+        "action": "cook-fish-meal",
+        "wood": 14,
+        "stone": 0,
+        "hp": 100
+      },
+      {
+        "t": 23.8,
+        "day": 1,
+        "clock": 0.33,
+        "action": "build-wall",
+        "wood": 39,
+        "stone": 12,
+        "hp": 100
+      },
+      {
+        "t": 39.3,
+        "day": 1,
+        "clock": 0.49,
+        "action": "build-shelter",
+        "wood": 52,
+        "stone": 27,
+        "hp": 100
+      },
+      {
+        "t": 40.1,
+        "day": 1,
+        "clock": 0.5,
+        "action": "reinforce-wall",
+        "wood": 52,
+        "stone": 24,
+        "hp": 100
+      },
+      {
+        "t": 40.9,
+        "day": 1,
+        "clock": 0.51,
+        "action": "cook-meal",
+        "wood": 52,
+        "stone": 18,
+        "hp": 100
+      },
+      {
+        "t": 70,
+        "day": 1,
+        "clock": 0.81,
+        "action": "stoke-fire",
+        "wood": 71,
+        "stone": 21,
+        "hp": 96
+      },
+      {
+        "t": 185.2,
+        "day": 3,
+        "clock": 0.01,
+        "action": "build-beacon",
+        "wood": 340,
+        "stone": 12,
+        "hp": 100
+      },
+      {
+        "t": 240,
+        "day": 3,
+        "clock": 0.58,
+        "action": "light-beacon",
+        "wood": 340,
+        "stone": 12,
+        "hp": 100
+      },
+      {
+        "t": 256.7,
+        "day": 3,
+        "clock": 0.75,
+        "action": "stoke-beacon",
+        "wood": 336,
+        "stone": 12,
+        "hp": 88
+      },
+      {
+        "t": 270,
+        "day": 3,
+        "clock": 0.89,
+        "action": "stoke-beacon",
+        "wood": 334,
+        "stone": 12,
+        "hp": 85
+      }
+    ],
+    "player": {
+      "hp": 85,
+      "hunger": 75,
+      "wood": 332,
+      "stone": 12,
+      "berries": 2,
+      "fish": 0,
+      "hasRod": true,
+      "meals": 0,
+      "wolvesSlain": 23
+    },
+    "beacon": {
+      "hp": 120,
+      "fuel": 33,
+      "signal": 32,
+      "lit": true,
+      "signalDone": true
+    },
+    "walls": 3,
+    "wallHp": 276
+  }
+}
