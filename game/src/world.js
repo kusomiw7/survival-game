@@ -1,9 +1,10 @@
 // The world of Emberwild: seeded terrain, resource nodes, the day-night clock,
 // and the one step function that advances everything a fixed tick at a time.
-import { CRAFT, GATHER, NIGHT_END, NIGHT_START, PLAYER, STEP, WORLD_HEIGHT, WORLD_SEED_DEFAULT, WORLD_WIDTH } from './config.js';
+import { ASHSTORM, BEACON, CRAFT, GATHER, NIGHT_END, NIGHT_START, PLAYER, SHELTER, STEP, WORLD_HEIGHT, WORLD_SEED_DEFAULT, WORLD_WIDTH } from './config.js';
 import { makeSeededRandom, randomInt } from './random.js';
 import { spawnWolfPack, stepWolf } from './enemies.js';
-import { buildCampfireAt, buildWallAt, buildWorkbenchAt, isFireLit, lightTorchAt, refuelCampfire, reinforceWall, wallBetween } from './build.js';
+import { buildCampfireAt, buildShelter, buildWallAt, buildWorkbenchAt, isFireLit, isFireSheltered, lightTorchAt, refuelCampfire, reinforceWall, wallBetween } from './build.js';
+import { interactBeacon, signalComplete, stepBeacon } from './beacon.js';
 import { cookMeal, eatMeal } from './cooking.js';
 
 export const EVENT_GAME_OVER = 1;
@@ -30,11 +31,15 @@ export function createWorld(seed = WORLD_SEED_DEFAULT) {
     torches: [],
     workbenches: [],
     wolves: [],
+    beacon: null,
+    victory: false,
     particles: [],
     floaters: [],
     log: [],
     shake: 0,
     nightAnnounced: false,
+    nightStartTime: 0,
+    stormWarned: false,
     wolvesSpawnedTonight: 0,
     ashfangSpawnedTonight: false,
     gameOver: false,
@@ -77,11 +82,15 @@ export function resetWorld(world) {
   world.torches = [];
   world.workbenches = [];
   world.wolves = [];
+  world.beacon = null;
+  world.victory = false;
   world.particles = [];
   world.floaters = [];
   world.log = [];
   world.shake = 0;
   world.nightAnnounced = false;
+  world.nightStartTime = 0;
+  world.stormWarned = false;
   world.wolvesSpawnedTonight = 0;
   world.ashfangSpawnedTonight = false;
   world.gameOver = false;
@@ -119,6 +128,37 @@ export function resetWorld(world) {
 /** True while the clock sits inside the night band. */
 export function isNight(world) {
   return world.clock >= NIGHT_START && world.clock < NIGHT_END;
+}
+
+/** True on Night 3 and every third night after: the Ashstorm nights. */
+export function isStormNight(world) {
+  return world.day >= ASHSTORM.firstNight && world.day % ASHSTORM.everyNights === 0;
+}
+
+/** True while the Ashstorm rain is actually falling: the first 20s of a storm night. */
+export function stormActive(world) {
+  if (!isStormNight(world) || !isNight(world)) return false;
+  return (world.time - (world.nightStartTime || 0)) < ASHSTORM.durationSeconds;
+}
+
+/** Seconds until nightfall while inside the 12s storm-warning window, else null. */
+export function stormWarningSeconds(world, dayLength) {
+  if (!isStormNight(world) || isNight(world)) return null;
+  const warnClock = NIGHT_START - ASHSTORM.warningSeconds / (dayLength || 96);
+  if (world.clock < warnClock) return null;
+  return (NIGHT_START - world.clock) * (dayLength || 96);
+}
+
+/** True when the player stands under a shelter roof: inside a sheltered
+ * campfire's protection radius. The roof blocks the rain whether or not the
+ * fire underneath is lit; warmth, healing and cooking still need a lit fire. */
+export function playerShelteredFromStorm(world) {
+  const player = world.player;
+  for (const fire of world.fires) {
+    if (!isFireSheltered(fire)) continue;
+    if (distance(player.x, player.y, fire.x, fire.y) < SHELTER.radius) return true;
+  }
+  return false;
 }
 
 /** 0 at noon, 1 at midnight: how dark the world should be drawn. */
@@ -181,7 +221,9 @@ function burnFires(world, dt) {
   for (const fire of world.fires) {
     fire.flicker = (fire.flicker || 0) + dt;
     if (!isFireLit(fire)) continue;
-    fire.fuel = Math.max(0, fire.fuel - dt);
+    // An exposed fire burns 1.5x in the Ashstorm; a sheltered fire burns 1x.
+    const burn = stormActive(world) && !isFireSheltered(fire) ? ASHSTORM.fuelMultiplier : 1;
+    fire.fuel = Math.max(0, fire.fuel - dt * burn);
     if (fire.fuel <= 0 && !fire.dead) {
       fire.dead = true;
       pushLog(world, 'A campfire burned out — stoke it with wood (X).');
@@ -219,12 +261,34 @@ function advanceClock(world, dt, dayLength) {
     world.wolvesSpawnedTonight = 0;
     world.ashfangSpawnedTonight = false;
     world.nightAnnounced = false;
+    world.stormWarned = false;
+    // The Beacon of Dawn: a completed signal + a standing beacon + a living
+    // player at dawn = victory. The signal is spent, so the objective can be
+    // earned again on a later night; the win screen offers to keep surviving.
+    if (signalComplete(world) && world.player.health > 0) {
+      world.beacon.signalDone = false;
+      world.beacon.signal = 0;
+      world.victory = true;
+      world.wonDay = world.day - 1;
+      pushLog(world, 'Dawn breaks on the signal — you did it!');
+    }
     pushLog(world, `Day ${world.day} — you survived the night! (+100)`);
     return EVENT_DAY_PASSED;
   }
+  // The Ashstorm warning: 12s before nightfall on a storm night, once.
+  if (isStormNight(world) && !world.stormWarned) {
+    const warnClock = NIGHT_START - ASHSTORM.warningSeconds / dayLength;
+    if (before < warnClock && world.clock >= warnClock) {
+      world.stormWarned = true;
+      pushLog(world, 'Ashstorm coming in 12s — shelter a campfire (B)!');
+    }
+  }
   if (!world.nightAnnounced && before < NIGHT_START && world.clock >= NIGHT_START) {
     world.nightAnnounced = true;
-    pushLog(world, 'Night falls — wolves are coming. Stay by the fire!');
+    world.nightStartTime = world.time;
+    pushLog(world, isStormNight(world)
+      ? 'The Ashstorm is here — cold rain! Stay under a shelter.'
+      : 'Night falls — wolves are coming. Stay by the fire!');
   }
   return 0;
 }
@@ -232,7 +296,10 @@ function advanceClock(world, dt, dayLength) {
 function drainHunger(world, dt) {
   const player = world.player;
   const drain = isNight(world) ? PLAYER.nightHungerDrainPerSecond : PLAYER.hungerDrainPerSecond;
-  player.hunger = Math.max(0, player.hunger - drain * dt);
+  // An exposed player drains hunger 1.25x in the Ashstorm; under a shelter
+  // roof the drain stays normal.
+  const storm = stormActive(world) && !playerShelteredFromStorm(world) ? ASHSTORM.hungerMultiplier : 1;
+  player.hunger = Math.max(0, player.hunger - drain * storm * dt);
   if (player.hunger <= 0) {
     player.health = Math.max(0, player.health - PLAYER.starveDamagePerSecond * dt);
     if (Math.random() < dt * 0.5) pushLog(world, 'You are starving — eat berries (F)!');
@@ -286,6 +353,16 @@ export function stepWorld(world, dt, input, dayLength) {
       player.y += ((player.y - wall.y) / (d || 1)) * push;
     }
   }
+  // The beacon is solid too: the player walks around it, never through it.
+  if (world.beacon) {
+    const blockDist = BEACON.blockRadius + PLAYER.radius;
+    const d = Math.hypot(player.x - world.beacon.x, player.y - world.beacon.y);
+    if (d < blockDist) {
+      const push = blockDist - d;
+      player.x += ((player.x - world.beacon.x) / (d || 1)) * push;
+      player.y += ((player.y - world.beacon.y) / (d || 1)) * push;
+    }
+  }
 
   // Build orders from the number keys.
   if (input.build === 'campfire') buildCampfireAt(world, player.x + player.facing * 46, player.y + 30, false);
@@ -298,6 +375,8 @@ export function stepWorld(world, dt, input, dayLength) {
   if (input.eatMeal) eatMeal(world);
   if (input.refuel) refuelCampfire(world);
   if (input.reinforce) reinforceWall(world);
+  if (input.shelter) buildShelter(world);
+  if (input.beacon) interactBeacon(world);
   if (input.gather || input.attack) swingAxe(world, input);
 
   // Wolves: spawn at nightfall and whenever the pack thins out. From Night 2
@@ -346,6 +425,7 @@ export function stepWorld(world, dt, input, dayLength) {
   regrowNodes(world, dt);
   burnFires(world, dt);
   burnTorches(world, dt);
+  stepBeacon(world, dt, stormActive(world));
   drainHunger(world, dt);
   warmByFire(world, dt);
 

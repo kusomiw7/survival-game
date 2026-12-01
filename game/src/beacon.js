@@ -1,0 +1,217 @@
+// The Beacon of Dawn: the win condition. One beacon, built in daylight from
+// Day 3 on, near a workbench; lit only at night (V), it burns for a signal.
+// Keep it lit for a continuous 25s and the signal completes; survive until
+// dawn with the beacon still standing and the player alive, and the night is
+// won. The beacon does not repel wolves, heal, or replace a campfire — it is
+// a target: an Ashfang chews it like a wall, and the Ashstorm burns its fuel
+// 1.5x. This module owns all beacon rules; the world only calls stepBeacon
+// each tick and checks signalComplete at dawn.
+// This module imports config only: no cycle back into world.js.
+import { ASHFANG, BEACON, NIGHT_END, NIGHT_START } from './config.js';
+
+function note(world, text) {
+  world.log.unshift(text);
+  if (world.log.length > 4) world.log.length = 4;
+}
+
+/** True while the beacon carries a flame. */
+export function isBeaconLit(beacon) {
+  return !!beacon && beacon.lit === true && beacon.fuel > 0;
+}
+
+/** True when the beacon stands with a completed signal this night. */
+export function signalComplete(world) {
+  return !!world.beacon && world.beacon.signalDone === true;
+}
+
+/** The nearest workbench within beacon range of a point, or null. */
+function nearestBenchWithin(world, x, y) {
+  let best = null;
+  let bestDist = BEACON.benchRange;
+  for (const bench of world.workbenches) {
+    const d = Math.hypot(bench.x - x, bench.y - y);
+    if (d < bestDist) { bestDist = d; best = bench; }
+  }
+  return best;
+}
+
+function tooCloseTo(world, x, y, minGap) {
+  // Workbenches are NOT in this list on purpose: the beacon is meant to
+  // stand next to a bench (its placement is anchored to one), and a bench is
+  // a flat table with no collision. Fires, walls and torches still block.
+  const all = [...world.fires, ...world.walls, ...world.torches];
+  if (world.beacon) all.push(world.beacon);
+  for (const thing of all) {
+    const dx = thing.x - x;
+    const dy = thing.y - y;
+    if (dx * dx + dy * dy < minGap * minGap) return true;
+  }
+  return false;
+}
+
+/**
+ * Build the beacon (V, daylight, Day 3+): 12 wood + 9 stone, within 130px
+ * of a workbench, at most one. Every check runs before any resource moves.
+ */
+export function buildBeacon(world) {
+  const player = world.player;
+  if (world.beacon) { note(world, 'The beacon already stands.'); return false; }
+  if (world.day < BEACON.unlockDay) {
+    note(world, `The beacon unlocks on Day ${BEACON.unlockDay} — survive until then.`);
+    return false;
+  }
+  if (world.clock >= NIGHT_START && world.clock < NIGHT_END) {
+    note(world, 'Build the beacon in daylight — the signal is lit at night.');
+    return false;
+  }
+  if (player.wood < BEACON.woodCost || player.stone < BEACON.stoneCost) {
+    note(world, `Beacon needs ${BEACON.woodCost} wood + ${BEACON.stoneCost} stone.`);
+    return false;
+  }
+  const x = player.x + player.facing * 46;
+  const y = player.y + 30;
+  if (!nearestBenchWithin(world, x, y)) {
+    note(world, 'Build the beacon near a workbench (V).');
+    return false;
+  }
+  if (tooCloseTo(world, x, y, 56)) { note(world, 'Too close to another structure.'); return false; }
+  player.wood -= BEACON.woodCost;
+  player.stone -= BEACON.stoneCost;
+  world.beacon = {
+    x, y, health: BEACON.maxHealth, maxHealth: BEACON.maxHealth,
+    lit: false, fuel: 0, maxFuel: BEACON.maxFuel,
+    signal: 0, signalDone: false, flash: 0,
+  };
+  player.builtCount += 1;
+  note(world, 'Signal beacon built — light it tonight (V) and keep it burning!');
+  return true;
+}
+
+/** Light the beacon (V, night only): 4 wood for 45s of flame. */
+export function activateBeacon(world) {
+  const player = world.player;
+  const beacon = world.beacon;
+  if (!beacon) { note(world, 'No beacon — build one near a workbench (V).'); return false; }
+  if (beacon.lit) { note(world, 'The beacon is already burning.'); return false; }
+  if (world.clock < NIGHT_START || world.clock >= NIGHT_END) {
+    note(world, 'Light the beacon at night — the signal is for the dark.');
+    return false;
+  }
+  if (player.wood < BEACON.activateWoodCost) {
+    note(world, `Lighting the beacon needs ${BEACON.activateWoodCost} wood.`);
+    return false;
+  }
+  player.wood -= BEACON.activateWoodCost;
+  beacon.lit = true;
+  beacon.fuel = BEACON.burnSeconds;
+  beacon.signal = 0;
+  note(world, 'Beacon lit — keep the flame alive for 25s to send the signal!');
+  return true;
+}
+
+/** Stoke the burning beacon (V while lit): 2 wood = +15s, capped at 45s. */
+export function refuelBeacon(world) {
+  const player = world.player;
+  const beacon = world.beacon;
+  if (!beacon || !beacon.lit) { note(world, 'Light the beacon first (V).'); return false; }
+  if (beacon.fuel >= beacon.maxFuel) { note(world, 'The beacon is already full of fuel.'); return false; }
+  if (player.wood < BEACON.refuelWoodCost) {
+    note(world, `Stoking the beacon needs ${BEACON.refuelWoodCost} wood.`);
+    return false;
+  }
+  player.wood -= BEACON.refuelWoodCost;
+  beacon.fuel = Math.min(beacon.maxFuel, beacon.fuel + BEACON.refuelSeconds);
+  note(world, `Beacon stoked (+${BEACON.refuelSeconds}s of flame).`);
+  return true;
+}
+
+/**
+ * The V key, context-sensitive: build when there is no beacon, light when it
+ * stands unlit at night, stoke when it burns. Every path validates first.
+ */
+export function interactBeacon(world) {
+  const beacon = world.beacon;
+  if (!beacon) return buildBeacon(world);
+  if (beacon.lit) return refuelBeacon(world);
+  return activateBeacon(world);
+}
+
+/**
+ * One tick of the beacon: while lit at night it burns fuel (1.5x in the
+ * Ashstorm) and the signal accumulates; at 25s the signal completes. When
+ * the fuel runs out the flame dies and the progress resets. At dawn the flame
+ * dies too — the signal must be sent in one night.
+ */
+export function stepBeacon(world, dt, stormIsActive) {
+  const beacon = world.beacon;
+  if (!beacon) return;
+  if (beacon.flash > 0) beacon.flash -= dt;
+  if (!beacon.lit) return;
+  if (world.clock < NIGHT_START || world.clock >= NIGHT_END) {
+    // Dawn: the flame dies; a signal left unfinished is lost with it.
+    beacon.lit = false;
+    beacon.signal = 0;
+    return;
+  }
+  const burn = stormIsActive ? 1.5 : 1;
+  beacon.fuel = Math.max(0, beacon.fuel - dt * burn);
+  beacon.signal += dt;
+  // Floating point: 25s of 1/60 ticks sums to 24.99999…, so the completion
+  // check carries a tiny epsilon — a full 25s of flame is a full 25s.
+  if (beacon.signal >= BEACON.signalSeconds - 1e-6 && !beacon.signalDone) {
+    beacon.signalDone = true;
+    note(world, 'Signal sent! Survive until dawn — and keep the beacon standing!');
+  }
+  if (beacon.fuel <= 0) {
+    beacon.lit = false;
+    beacon.signal = 0;
+    note(world, 'The beacon burned out — the signal is lost. Light it again (V).');
+  }
+}
+
+/**
+ * The Ashfang's beacon target: a lit beacon within its 340px siege range.
+ * Walls come first (the enemy code checks those before calling this).
+ */
+export function beaconTarget(world, wolf) {
+  const beacon = world.beacon;
+  if (!beacon || !beacon.lit) return null;
+  const d = Math.hypot(beacon.x - wolf.x, beacon.y - wolf.y);
+  if (d > ASHFANG.wallTargetRange) return null;
+  return beacon;
+}
+
+/** An Ashfang chewing the beacon: same damage and cooldown as a wall chew. */
+export function chewBeacon(world, wolf, beacon) {
+  if (wolf.attackCooldown > 0) return;
+  wolf.attackCooldown = ASHFANG.attackCooldown;
+  beacon.health = Math.max(0, beacon.health - ASHFANG.wallDamage);
+  beacon.flash = 0.25;
+  if (world.particles) {
+    for (let i = 0; i < 6; i += 1) {
+      world.particles.push({
+        x: beacon.x + (Math.random() - 0.5) * 20, y: beacon.y + (Math.random() - 0.5) * 16,
+        vx: (Math.random() - 0.5) * 90, vy: (Math.random() - 0.5) * 90,
+        life: 0.4, maxLife: 0.4, colour: '#ffd166', size: 3,
+      });
+    }
+  }
+  if (beacon.health <= 0) {
+    world.beacon = null;
+    note(world, 'The beacon was smashed — the signal is lost!');
+  }
+}
+
+/** One-line objective for the HUD: what the beacon needs next. Kept short
+ * so it fits the 300px top-left panel. */
+export function beaconStatusLine(world) {
+  const beacon = world.beacon;
+  if (!beacon) {
+    return world.day < BEACON.unlockDay
+      ? `🎯 Beacon unlocks Day ${BEACON.unlockDay}`
+      : '🎯 Build a signal beacon near a bench (V)';
+  }
+  if (beacon.signalDone) return '🎯 Signal sent! Survive until dawn!';
+  if (beacon.lit) return `🎯 Signal ${Math.min(BEACON.signalSeconds, Math.floor(beacon.signal))}/${BEACON.signalSeconds}s — keep it burning!`;
+  return '🎯 Beacon ready — light it tonight (V)';
+}

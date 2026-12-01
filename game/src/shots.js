@@ -6,7 +6,8 @@
 import { CRAFT, DAY_LENGTH_SECONDS, PLAYER, STEP } from './config.js';
 import { resetWorld, stepWorld } from './world.js';
 import { spawnWolfPack } from './enemies.js';
-import { buildCampfireAt, buildWallAt, buildWorkbenchAt, lightTorchAt, reinforceWallAt } from './build.js';
+import { buildCampfireAt, buildShelter, buildWallAt, buildWorkbenchAt, lightTorchAt, reinforceWallAt } from './build.js';
+import { activateBeacon, buildBeacon } from './beacon.js';
 import { cookMeal } from './cooking.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
@@ -141,34 +142,55 @@ export function stageShot(name, world) {
     cookMeal(world);
     return { screen: SCREEN_PLAY };
   }
-  // Cover: a Night 2 siege — an Ashfang chewing a reinforced wall, two
-  // ordinary wolves on the other walls, the player sheltering by a campfire
-  // close enough that the siege reads in the light. The Ashfang is charcoal
-  // with ember eyes and a name tag; the reinforced wall shows iron straps,
-  // a stone cap and a blue health bar draining under the chewing.
+  // Cover: a Night 3 beacon defence — the signal beacon burns by the
+  // workbench (fuel, structure and signal bars all reading), an Ashfang
+  // chews the reinforced middle wall, two ordinary wolves work the other
+  // walls, the player cooks by a sheltered campfire while the Ashstorm rain
+  // falls. The beacon is the bright thing in the dark: a tall flame, a gold
+  // glow, and the HUD objective counting the signal up.
   // Gather in daylight first (no night spawns during the gather phase).
   world.clock = 0.3;
   runSteps(world, 8, gatherAutopilot);
-  giveSupplies(world, 24, 12, 6);
+  giveSupplies(world, 50, 30, 6);
   buildCampfireAt(world, player.x - 60, player.y - 40, false);
   buildWallAt(world, player.x - 210, player.y - 60);
   buildWallAt(world, player.x - 210, player.y);
   buildWallAt(world, player.x - 210, player.y + 60);
   buildWorkbenchAt(world, player.x + 160, player.y + 70);
-  lightTorchAt(world, player.x + 80, player.y + 100);
+  // The torch sits south of the camp, clear of the beacon's spot by the bench.
+  lightTorchAt(world, player.x + 40, player.y + 150);
   // The middle wall is the Ashfang's target: reinforce it, then put the
   // Ashfang right at its face so four seconds of chewing leaves a visible wound.
   reinforceWallAt(world, world.walls[1]);
-  world.day = 2;
+  // Roof over the campfire: the player stands by the fire, well within the
+  // 78px shelter range, and the supplies cover the 6 wood + 3 stone.
+  buildShelter(world);
+  // The beacon: Day 3, still daylight, built by the workbench. The player
+  // stands 120px west of the bench so the tower lands 80px from it — close
+  // enough for the 130px rule, far enough that the tripod clears the
+  // WORKBENCH label and the torch.
+  world.day = 3;
+  const bench = world.workbenches[world.workbenches.length - 1];
+  const fire = world.fires[world.fires.length - 1];
+  player.x = bench.x - 120; player.y = bench.y; player.facing = 1;
+  buildBeacon(world);
+  // Back by the campfire for the frame, then night falls on Night 3.
+  player.x = fire.x + 50; player.y = fire.y + 40;
   world.clock = 0.72;
+  world.stormWarned = true;
+  // 13.4s into the night, so the 20s storm still has ~6.6s left at the frame.
+  world.nightStartTime = world.time - (0.72 - 0.58) * 96;
   world.ashfangSpawnedTonight = true;
   world.lastSpawn = world.time; // no extra spawns during the 4s run
+  // Light the beacon: the signal starts counting the moment it burns.
+  activateBeacon(world);
   placeWolfAtWall(world, world.walls[1], 'ashfang');
   placeWolfAtWall(world, world.walls[0], 'wolf');
   placeWolfAtWall(world, world.walls[2], 'wolf');
   // 2.5s of chewing: the plain walls have taken 3 bites (36 damage, bars at
   // 40%) and the reinforced wall 3 bites (54 damage, bar at 55%) — every wall
-  // is visibly wounded but still standing, all three wolves at their faces.
+  // is visibly wounded but still standing, all three wolves at their faces,
+  // and the beacon has burned ~2.5s of its 25s signal.
   runSteps(world, 2.5, null);
   cookMeal(world);
   return { screen: SCREEN_PLAY };

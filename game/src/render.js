@@ -1,14 +1,16 @@
 // All drawing for Emberwild: the world, its creatures and structures, the
 // day-night light, the HUD, and the title and game-over screens.
-import { BUILD_COST, CRAFT, PLAYER, REINFORCE, VIEW_HEIGHT, VIEW_WIDTH, WORLD_HEIGHT, WORLD_WIDTH } from './config.js';
-import { isFireLit, isTorchLit } from './build.js';
-import { darknessLevel, isNight } from './world.js';
+import { ASHSTORM, BEACON, BUILD_COST, CRAFT, PLAYER, REINFORCE, SHELTER, VIEW_HEIGHT, VIEW_WIDTH, WORLD_HEIGHT, WORLD_WIDTH } from './config.js';
+import { isFireLit, isFireSheltered, isTorchLit } from './build.js';
+import { darknessLevel, isNight, playerShelteredFromStorm, stormActive, stormWarningSeconds } from './world.js';
 import { inventorySlots, playerScore, playerStatus } from './player.js';
+import { beaconStatusLine, isBeaconLit } from './beacon.js';
 import { makeSeededRandom } from './random.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
 export const SCREEN_OVER = 'over';
+export const SCREEN_WIN = 'win';
 
 const GRASS_BASE = '#5d8a48';
 const GRASS_DARK = '#4c7439';
@@ -39,6 +41,7 @@ export function drawWorld(ctx, world, camera) {
   for (const wall of world.walls) drawables.push({ y: wall.y, draw: () => drawWall(ctx, wall, camera) });
   for (const fire of world.fires) drawables.push({ y: fire.y, draw: () => drawCampfire(ctx, fire, camera, world.time) });
   for (const torch of world.torches) drawables.push({ y: torch.y, draw: () => drawTorch(ctx, torch, camera, world.time) });
+  if (world.beacon) drawables.push({ y: world.beacon.y, draw: () => drawBeacon(ctx, world.beacon, camera, world.time) });
   for (const wolf of world.wolves) drawables.push({ y: wolf.y, draw: () => drawWolf(ctx, wolf, camera, world) });
   drawables.push({ y: world.player.y, draw: () => drawPlayer(ctx, world, camera) });
   drawables.sort((a, b) => a.y - b.y);
@@ -46,6 +49,23 @@ export function drawWorld(ctx, world, camera) {
   drawParticles(ctx, world, camera);
   drawFloaters(ctx, world, camera);
   drawNightLight(ctx, world, camera);
+  if (stormActive(world)) drawRain(ctx, world, camera);
+  ctx.restore();
+}
+
+/** Ashstorm rain: diagonal streaks across the whole view, animated by time. */
+function drawRain(ctx, world, camera) {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(157, 184, 214, 0.42)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i < 80; i += 1) {
+    const x = ((i * 173 + world.time * 260) % (VIEW_WIDTH + 60)) - 30;
+    const y = ((i * 97 + world.time * 430) % (VIEW_HEIGHT + 60)) - 30;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - 9, y + 22);
+  }
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -229,6 +249,99 @@ function drawWall(ctx, wall, camera) {
   }
 }
 
+/** The signal beacon: a stone-ringed tripod tower with a brazier. When lit it
+ * burns tall and bright; when the signal completes, a beam of light climbs
+ * into the sky. Fuel, structure and signal progress all read as bars. */
+function drawBeacon(ctx, beacon, camera, time) {
+  const x = beacon.x - camera.x;
+  const y = beacon.y - camera.y;
+  const lit = isBeaconLit(beacon);
+  const flicker = lit ? Math.sin(time * 9 + beacon.x) * 2.5 + Math.sin(time * 13) * 2 : 0;
+  if (beacon.signalDone) {
+    // The signal: a beam of light climbing out of the dark.
+    const beam = ctx.createLinearGradient(x, y - 58, x, y - 320);
+    beam.addColorStop(0, 'rgba(255, 230, 109, 0.55)');
+    beam.addColorStop(1, 'rgba(255, 230, 109, 0)');
+    ctx.fillStyle = beam;
+    ctx.fillRect(x - 7, y - 320, 14, 262);
+  }
+  // Stone ring at the base.
+  ctx.fillStyle = '#6e6e6e';
+  for (let i = 0; i < 7; i += 1) {
+    const angle = (i / 7) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(x + Math.cos(angle) * 24, y + Math.sin(angle) * 15, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Wooden tripod legs.
+  ctx.strokeStyle = '#7a5230';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(x - 22, y + 10);
+  ctx.lineTo(x, y - 44);
+  ctx.moveTo(x + 22, y + 10);
+  ctx.lineTo(x, y - 44);
+  ctx.moveTo(x, y + 12);
+  ctx.lineTo(x, y - 44);
+  ctx.stroke();
+  // Brazier bowl.
+  ctx.fillStyle = '#3d3d3d';
+  ctx.beginPath();
+  ctx.arc(x, y - 44, 15, 0, Math.PI);
+  ctx.fill();
+  ctx.fillRect(x - 15, y - 46, 30, 4);
+  if (lit) {
+    // A tall signal flame, brighter than a campfire.
+    ctx.fillStyle = '#ff9f1c';
+    ctx.beginPath();
+    ctx.moveTo(x - 13, y - 44);
+    ctx.quadraticCurveTo(x - 8, y - 74 - flicker, x, y - 80 - flicker);
+    ctx.quadraticCurveTo(x + 8, y - 74 - flicker, x + 13, y - 44);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ffe66d';
+    ctx.beginPath();
+    ctx.moveTo(x - 7, y - 44);
+    ctx.quadraticCurveTo(x - 4, y - 62 - flicker, x, y - 66 - flicker);
+    ctx.quadraticCurveTo(x + 4, y - 62 - flicker, x + 7, y - 44);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.strokeStyle = 'rgba(200,200,200,0.5)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 48);
+    ctx.quadraticCurveTo(x + 4, y - 60, x - 2, y - 70);
+    ctx.stroke();
+  }
+  // Structure bar (top), fuel bar (middle, while lit), signal bar (bottom).
+  const hpRatio = beacon.health / beacon.maxHealth;
+  ctx.fillStyle = '#333';
+  ctx.fillRect(x - 26, y - 96, 52, 5);
+  ctx.fillStyle = hpRatio > 0.5 ? '#7ddb6a' : '#ff9f43';
+  ctx.fillRect(x - 26, y - 96, 52 * hpRatio, 5);
+  if (lit) {
+    const fuelRatio = Math.max(0, beacon.fuel / beacon.maxFuel);
+    ctx.fillStyle = '#333';
+    ctx.fillRect(x - 26, y - 89, 52, 5);
+    ctx.fillStyle = fuelRatio > 0.35 ? '#ffb347' : '#ff5a3c';
+    ctx.fillRect(x - 26, y - 89, 52 * fuelRatio, 5);
+    const sigRatio = Math.min(1, beacon.signal / BEACON.signalSeconds);
+    ctx.fillStyle = '#333';
+    ctx.fillRect(x - 26, y - 82, 52, 5);
+    ctx.fillStyle = beacon.signalDone ? '#ffe66d' : '#7db8ff';
+    ctx.fillRect(x - 26, y - 82, 52 * sigRatio, 5);
+  }
+  if (beacon.flash > 0) {
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.fillRect(x - 26, y - 58, 52, 70);
+  }
+  ctx.fillStyle = beacon.signalDone ? '#ffe66d' : (lit ? '#fff' : '#999');
+  ctx.font = 'bold 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(beacon.signalDone ? 'BEACON — SIGNAL SENT!' : (lit ? 'BEACON' : 'BEACON (UNLIT)'), x, y + 34);
+}
+
 function drawCampfire(ctx, fire, camera, time) {
   const x = fire.x - camera.x;
   const y = fire.y - camera.y;
@@ -264,6 +377,31 @@ function drawCampfire(ctx, fire, camera, time) {
     ctx.moveTo(x, y - 4);
     ctx.quadraticCurveTo(x + 4, y - 16, x - 2, y - 26);
     ctx.stroke();
+  }
+  if (isFireSheltered(fire)) {
+    // Storm shelter: a lean-to roof over the fire — two poles and a tarp,
+    // so a sheltered fire reads at a glance even in the dark.
+    ctx.strokeStyle = '#5d3d22';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(x - 34, y + 12);
+    ctx.lineTo(x, y - 40);
+    ctx.lineTo(x + 34, y + 12);
+    ctx.stroke();
+    ctx.fillStyle = '#7a6a4f';
+    ctx.beginPath();
+    ctx.moveTo(x - 36, y - 34);
+    ctx.lineTo(x, y - 46);
+    ctx.lineTo(x + 36, y - 34);
+    ctx.lineTo(x + 30, y - 26);
+    ctx.lineTo(x, y - 36);
+    ctx.lineTo(x - 30, y - 26);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('SHELTER', x, y - 52);
   }
   // Fuel bar above the fire, so a dying fire reads at a glance.
   const fuelRatio = Math.max(0, fire.fuel / fire.maxFuel);
@@ -462,6 +600,10 @@ function drawNightLight(ctx, world, camera) {
   for (const torch of world.torches) {
     if (isTorchLit(torch)) holes.push({ x: torch.x - camera.x, y: torch.y - camera.y, r: torch.radius });
   }
+  // A lit beacon is the brightest thing in the night: a wide hole of light.
+  if (world.beacon && isBeaconLit(world.beacon)) {
+    holes.push({ x: world.beacon.x - camera.x, y: world.beacon.y - camera.y, r: 320 });
+  }
   holes.push({ x: world.player.x - camera.x, y: world.player.y - camera.y, r: 110 });
   for (const hole of holes) {
     const gradient = lctx.createRadialGradient(hole.x, hole.y, 10, hole.x, hole.y, hole.r);
@@ -489,6 +631,18 @@ function drawNightLight(ctx, world, camera) {
     ctx.arc(x, y, 150, 0, Math.PI * 2);
     ctx.fill();
   }
+  // The beacon's gold glow, wider and brighter than any campfire.
+  if (world.beacon && isBeaconLit(world.beacon)) {
+    const bx = world.beacon.x - camera.x;
+    const by = world.beacon.y - camera.y;
+    const bgradient = ctx.createRadialGradient(bx, by, 8, bx, by, 260);
+    bgradient.addColorStop(0, 'rgba(255, 220, 100, 0.30)');
+    bgradient.addColorStop(1, 'rgba(255, 220, 100, 0)');
+    ctx.fillStyle = bgradient;
+    ctx.beginPath();
+    ctx.arc(bx, by, 260, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -507,6 +661,11 @@ export function drawHud(ctx, world, screen) {
   ctx.fillText(night ? '🌙 NIGHT — wolves hunt' : '☀️ DAYTIME — gather!', 108, 38);
   drawBar(ctx, 26, 50, 272, 16, player.health / PLAYER.maxHealth, '#e74c3c', '❤ HP');
   drawBar(ctx, 26, 74, 272, 16, player.hunger / PLAYER.maxHunger, '#f39c12', '🍖 FOOD');
+  // Objective line: the Beacon of Dawn, always one line under the bars.
+  ctx.fillStyle = '#ffe66d';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(beaconStatusLine(world), 26, 106);
   // Day progress dial, top centre.
   const dialX = VIEW_WIDTH / 2;
   ctx.fillStyle = 'rgba(0,0,0,0.55)';
@@ -539,6 +698,17 @@ export function drawHud(ctx, world, screen) {
   ctx.font = 'bold 15px sans-serif';
   ctx.fillStyle = night ? '#ffb3b3' : '#fff7d6';
   ctx.fillText(playerStatus(world), VIEW_WIDTH / 2, 100);
+  // Ashstorm status: sheltered or exposed, while the rain falls. It sits
+  // below the storm banner (y 146-176) so it never collides with the night
+  // banner (y 112-142).
+  if (stormActive(world)) {
+    const sheltered = playerShelteredFromStorm(world);
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillStyle = sheltered ? '#9dff8a' : '#ffb347';
+    ctx.fillText(sheltered
+      ? 'SHELTERED ✓ — fire burns 1x, hunger drains normally'
+      : `EXPOSED — fire burns ${ASHSTORM.fuelMultiplier}x, hunger drains ${ASHSTORM.hungerMultiplier}x`, VIEW_WIDTH / 2, 192);
+  }
   // Inventory bar, bottom centre.
   const slots = inventorySlots(world);
   const slotWidth = 92;
@@ -560,21 +730,23 @@ export function drawHud(ctx, world, screen) {
     ctx.fillText(`× ${slot.count}`, x + 32, barY + 42);
   });
   // Build menu, bottom left.
-  drawPanel(ctx, 12, VIEW_HEIGHT - 202, 268, 190);
+  drawPanel(ctx, 12, VIEW_HEIGHT - 254, 268, 242);
   ctx.fillStyle = '#ffd166';
   ctx.font = 'bold 14px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('BUILD  (stand near, press key)', 24, VIEW_HEIGHT - 180);
+  ctx.fillText('BUILD  (stand near, press key)', 24, VIEW_HEIGHT - 232);
   ctx.fillStyle = '#fff';
   ctx.font = '13px sans-serif';
-  ctx.fillText(`[1] Campfire — ${BUILD_COST.campfire.wood} wood ${BUILD_COST.campfire.stone} stone`, 24, VIEW_HEIGHT - 160);
-  ctx.fillText(`[2] Wall — ${BUILD_COST.wall.wood} wood`, 24, VIEW_HEIGHT - 140);
-  ctx.fillText(`[3] Workbench — ${BUILD_COST.workbench.wood} wood ${BUILD_COST.workbench.stone} stone`, 24, VIEW_HEIGHT - 120);
-  ctx.fillText('[4] Craft torch (at bench)   [5] Plant torch', 24, VIEW_HEIGHT - 100);
-  ctx.fillText('[C] Cook meal (2 berries, at fire)   [G] Eat meal', 24, VIEW_HEIGHT - 80);
-  ctx.fillText(`[X] Stoke fire (${CRAFT.refuelWoodCost} wood, +${CRAFT.refuelSeconds}s)`, 24, VIEW_HEIGHT - 60);
-  ctx.fillText(`[Z] Reinforce wall (${REINFORCE.stoneCost} stone → ${REINFORCE.health} HP)`, 24, VIEW_HEIGHT - 40);
-  ctx.fillText('[E] Gather / attack   [F] Eat berries', 24, VIEW_HEIGHT - 20);
+  ctx.fillText(`[1] Campfire — ${BUILD_COST.campfire.wood} wood ${BUILD_COST.campfire.stone} stone`, 24, VIEW_HEIGHT - 212);
+  ctx.fillText(`[2] Wall — ${BUILD_COST.wall.wood} wood`, 24, VIEW_HEIGHT - 192);
+  ctx.fillText(`[3] Workbench — ${BUILD_COST.workbench.wood} wood ${BUILD_COST.workbench.stone} stone`, 24, VIEW_HEIGHT - 172);
+  ctx.fillText('[4] Craft torch (at bench)   [5] Plant torch', 24, VIEW_HEIGHT - 152);
+  ctx.fillText('[C] Cook meal (2 berries, at fire)   [G] Eat meal', 24, VIEW_HEIGHT - 132);
+  ctx.fillText(`[X] Stoke fire (${CRAFT.refuelWoodCost} wood, +${CRAFT.refuelSeconds}s)`, 24, VIEW_HEIGHT - 112);
+  ctx.fillText(`[Z] Reinforce wall (${REINFORCE.stoneCost} stone → ${REINFORCE.health} HP)`, 24, VIEW_HEIGHT - 92);
+  ctx.fillText(`[B] Storm shelter (${SHELTER.woodCost} wood ${SHELTER.stoneCost} stone)`, 24, VIEW_HEIGHT - 72);
+  ctx.fillText(`[V] Beacon — build / light / stoke (Day ${BEACON.unlockDay}+)`, 24, VIEW_HEIGHT - 52);
+  ctx.fillText('[E] Gather / attack   [F] Eat berries', 24, VIEW_HEIGHT - 32);
   // Log, bottom right.
   ctx.textAlign = 'right';
   ctx.font = '13px sans-serif';
@@ -595,6 +767,25 @@ export function drawHud(ctx, world, screen) {
     ctx.fillText(hasAshfang
       ? `⚠ ASHFANG SIEGE — ${world.wolves.length} WOLVES IN THE DARK ⚠`
       : `⚠ ${world.wolves.length} WOLF${world.wolves.length > 1 ? 'VES' : ''} IN THE DARK ⚠`, VIEW_WIDTH / 2, 133);
+  }
+  // Ashstorm warning: 12s before nightfall on a storm night.
+  const warnIn = stormWarningSeconds(world);
+  if (warnIn !== null) {
+    ctx.fillStyle = 'rgba(30, 60, 110, 0.85)';
+    ctx.fillRect(VIEW_WIDTH / 2 - 210, 112, 420, 30);
+    ctx.fillStyle = '#cfe3ff';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`⚠ ASHSTORM IN ${Math.ceil(warnIn)}s — shelter a campfire (B)! ⚠`, VIEW_WIDTH / 2, 133);
+  }
+  // Ashstorm banner while the rain falls.
+  if (stormActive(world)) {
+    ctx.fillStyle = 'rgba(30, 60, 110, 0.85)';
+    ctx.fillRect(VIEW_WIDTH / 2 - 190, 146, 380, 30);
+    ctx.fillStyle = '#cfe3ff';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('⚠ ASHSTORM — cold rain! ⚠', VIEW_WIDTH / 2, 167);
   }
   ctx.restore();
 }
@@ -644,13 +835,34 @@ export function drawTitle(ctx, world) {
   ctx.fillStyle = '#fff';
   ctx.font = '16px sans-serif';
   ctx.fillText('WASD / arrows — move      Mouse / E — gather & fight', VIEW_WIDTH / 2, 360);
-  ctx.fillText('1 campfire · 2 wall · 3 workbench · 4 craft torch · 5 plant torch · C cook · G eat meal · F eat · X stoke fire · Z reinforce wall', VIEW_WIDTH / 2, 388);
+  ctx.fillText('1 campfire · 2 wall · 3 workbench · 4 craft torch · 5 plant torch · C cook · G eat meal · F eat · X stoke fire · Z reinforce wall · B storm shelter · V beacon', VIEW_WIDTH / 2, 388);
   ctx.fillStyle = '#ffe66d';
   ctx.font = 'bold 22px sans-serif';
   ctx.fillText('Click or press Enter to begin', VIEW_WIDTH / 2, 452);
   ctx.font = '14px sans-serif';
   ctx.fillStyle = '#cfe3c0';
   ctx.fillText('An original survival game — no network, no borrowed art, all drawn in code.', VIEW_WIDTH / 2, 500);
+  ctx.restore();
+}
+
+/** Victory screen: the signal was seen at dawn. The run's numbers, and the
+ * offer to keep surviving in endless mode. */
+export function drawVictory(ctx, world) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(8, 20, 8, 0.72)';
+  ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffe66d';
+  ctx.font = 'bold 64px Georgia, serif';
+  ctx.fillText('DAWN BREAKS — THE SIGNAL WAS SEEN', VIEW_WIDTH / 2, 240);
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 24px sans-serif';
+  ctx.fillText(`You lit the beacon on Night ${world.wonDay} and survived until dawn`, VIEW_WIDTH / 2, 300);
+  ctx.font = '18px sans-serif';
+  ctx.fillText(`Score ${playerScore(world)}  ·  Wood ${world.player.woodGathered}  ·  Stone ${world.player.stoneGathered}  ·  Berries ${world.player.berriesGathered}  ·  Wolves driven off ${world.player.wolvesSlain}  ·  Built ${world.player.builtCount}`, VIEW_WIDTH / 2, 344);
+  ctx.fillStyle = '#9dff8a';
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillText('Press Enter to keep surviving — the wild goes on', VIEW_WIDTH / 2, 410);
   ctx.restore();
 }
 

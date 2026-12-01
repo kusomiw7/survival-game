@@ -1,6 +1,11 @@
 // Building and crafting: campfires, walls, workbenches and torches. Every build
 // spends gathered resources, and every structure answers a night danger.
-import { BUILD_COST, COOK, CRAFT, REINFORCE } from './config.js';
+import { BEACON, BUILD_COST, COOK, CRAFT, REINFORCE, SHELTER } from './config.js';
+
+/** True when a campfire carries a Storm Shelter roof. */
+export function isFireSheltered(fire) {
+  return fire.shelter === true;
+}
 
 /** True when a standing wall's blocking circle crosses the segment (ax,ay)-(bx,by). */
 export function wallBetween(world, ax, ay, bx, by) {
@@ -14,6 +19,16 @@ export function wallBetween(world, ax, ay, bx, by) {
     const cx = ax + t * dx;
     const cy = ay + t * dy;
     const d2 = (wall.x - cx) * (wall.x - cx) + (wall.y - cy) * (wall.y - cy);
+    if (d2 < r * r) return true;
+  }
+  // The beacon is a structure too: an axe swing cannot reach through it.
+  if (world.beacon) {
+    const r = BEACON.blockRadius;
+    let t = len2 === 0 ? 0 : ((world.beacon.x - ax) * dx + (world.beacon.y - ay) * dy) / len2;
+    t = Math.max(0, Math.min(1, t));
+    const cx = ax + t * dx;
+    const cy = ay + t * dy;
+    const d2 = (world.beacon.x - cx) * (world.beacon.x - cx) + (world.beacon.y - cy) * (world.beacon.y - cy);
     if (d2 < r * r) return true;
   }
   return false;
@@ -40,6 +55,7 @@ function payFor(player, cost) {
 
 function tooCloseTo(world, x, y, minGap) {
   const all = [...world.fires, ...world.walls, ...world.workbenches, ...world.torches];
+  if (world.beacon) all.push(world.beacon);
   for (const thing of all) {
     const dx = thing.x - x;
     const dy = thing.y - y;
@@ -65,6 +81,7 @@ export function buildCampfireAt(world, x, y, free) {
   world.fires.push({
     x, y, flicker: 0, radius: CRAFT.campfireLightRadius,
     fuel: CRAFT.campfireBurnSeconds, maxFuel: CRAFT.campfireBurnSeconds, dead: false,
+    shelter: false,
   });
   player.builtCount += 1;
   note(world, 'Campfire built — its light holds the wolves back.');
@@ -138,6 +155,38 @@ export function reinforceWall(world) {
   }
   if (!best) { note(world, 'Stand by a wall to reinforce it (Z).'); return false; }
   return reinforceWallAt(world, best);
+}
+
+/** Raise a Storm Shelter roof over one campfire: it blocks the Ashstorm's
+ * rain, so a lit sheltered fire burns at 1x and a player under the roof
+ * drains hunger normally. One roof per fire, and the roof is not a wall:
+ * it adds no collision obstacle. */
+export function shelterFireAt(world, fire) {
+  const player = world.player;
+  if (isFireSheltered(fire)) { note(world, 'That campfire already has a shelter.'); return false; }
+  if (player.wood < SHELTER.woodCost || player.stone < SHELTER.stoneCost) {
+    note(world, `A shelter needs ${SHELTER.woodCost} wood + ${SHELTER.stoneCost} stone.`);
+    return false;
+  }
+  player.wood -= SHELTER.woodCost;
+  player.stone -= SHELTER.stoneCost;
+  fire.shelter = true;
+  player.builtCount += 1;
+  note(world, 'Storm shelter raised over the campfire — the rain cannot reach the flames.');
+  return true;
+}
+
+/** Shelter the nearest campfire to the player: stand by a fire, press B. */
+export function buildShelter(world) {
+  const player = world.player;
+  let best = null;
+  let bestDist = SHELTER.range;
+  for (const fire of world.fires) {
+    const d = Math.hypot(fire.x - player.x, fire.y - player.y);
+    if (d < bestDist) { bestDist = d; best = fire; }
+  }
+  if (!best) { note(world, 'Stand by a campfire to shelter it (B).'); return false; }
+  return shelterFireAt(world, best);
 }
 
 /** Build a workbench: the heart of the camp, where torches are crafted. */

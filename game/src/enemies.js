@@ -1,7 +1,8 @@
 // Wolves: the night threat. They stalk the campfire light, circle the player,
 // lunge when close, and flee when their health is gone.
-import { ASHFANG, CRAFT, PLAYER, WOLF } from './config.js';
+import { ASHFANG, BEACON, CRAFT, PLAYER, WOLF } from './config.js';
 import { isFireLit, isTorchLit, wallBetween } from './build.js';
+import { beaconTarget, chewBeacon } from './beacon.js';
 
 function wolfDistance(ax, ay, bx, by) {
   return Math.hypot(ax - bx, ay - by);
@@ -87,12 +88,20 @@ export function stepWolf(world, wolf, dt) {
     moveWolf(world, wolf, targetX, targetY, speed * 0.55, dt);
     if (wolf.stateTime <= 0) { wolf.state = 'hunt'; wolf.stateTime = 6 + Math.random() * 4; }
   } else if (wolf.state === 'hunt') {
-    // An Ashfang goes for the walls first: it attacks a nearby defence even
-    // while the player shelters by a lit fire. Only with no wall in reach
-    // does it fall back to circling or chasing the player.
+    // An Ashfang goes for the walls first, then a lit beacon, then the
+    // player: it attacks a nearby defence even while the player shelters by
+    // a lit fire. Only with no wall or beacon in reach does it fall back to
+    // chasing the player.
     const siegeWall = wolf.variant === 'ashfang' ? nearestWallWithin(world, wolf, ASHFANG.wallTargetRange) : null;
+    const siegeBeacon = !siegeWall && wolf.variant === 'ashfang' ? beaconTarget(world, wolf) : null;
     if (siegeWall) {
       moveWolf(world, wolf, siegeWall.x, siegeWall.y, speed, dt);
+    } else if (siegeBeacon) {
+      moveWolf(world, wolf, siegeBeacon.x, siegeBeacon.y, speed, dt);
+    } else if (wolf.variant === 'ashfang') {
+      // An Ashfang with no wall in reach does NOT circle the fire like an
+      // ordinary wolf: it fears no flame, so it hunts the player directly.
+      moveWolf(world, wolf, player.x, player.y, speed, dt);
     } else {
       // A player sheltering by a burning fire or a lit torch is not worth the burn: circle instead.
       let sheltering = false;
@@ -201,6 +210,16 @@ function clampOutOfWalls(world, wolf) {
       wolf.y += ((wolf.y - wall.y) / (d || 1)) * push;
     }
   }
+  // The beacon is solid for wolves too: no passing through the signal tower.
+  if (world.beacon) {
+    const blockDist = BEACON.blockRadius + stats.radius;
+    const d = Math.hypot(wolf.x - world.beacon.x, wolf.y - world.beacon.y);
+    if (d < blockDist) {
+      const push = blockDist - d;
+      wolf.x += ((wolf.x - world.beacon.x) / (d || 1)) * push;
+      wolf.y += ((wolf.y - world.beacon.y) / (d || 1)) * push;
+    }
+  }
 }
 
 /** Wall-aware movement: a wolf walks into a wall, stops at its face, and chews it. */
@@ -220,6 +239,19 @@ function moveWolf(world, wolf, tx, ty, speed, dt) {
       nx += ((nx - wall.x) / (d || 1)) * push;
       ny += ((ny - wall.y) / (d || 1)) * push;
       chewWall(world, wolf, wall);
+    }
+  }
+  // A wolf that walks into the beacon stops at its face; an Ashfang chews
+  // it like a wall, an ordinary wolf just cannot pass through.
+  const beacon = world.beacon;
+  if (beacon) {
+    const blockDist = BEACON.blockRadius + stats.radius;
+    const d = Math.hypot(nx - beacon.x, ny - beacon.y);
+    if (d < blockDist) {
+      const push = blockDist - d;
+      nx += ((nx - beacon.x) / (d || 1)) * push;
+      ny += ((ny - beacon.y) / (d || 1)) * push;
+      if (wolf.variant === 'ashfang') chewBeacon(world, wolf, beacon);
     }
   }
   wolf.x = nx;

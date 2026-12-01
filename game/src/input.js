@@ -18,6 +18,8 @@ export function createInput(canvas) {
     eatMealRequest: false,
     refuelRequest: false,
     reinforceRequest: false,
+    shelterRequest: false,
+    beaconRequest: false,
     restartRequest: false,
     startRequest: false,
     craftRequest: false,
@@ -42,6 +44,8 @@ export function createInput(canvas) {
     else if (key === 'g') input.eatMealRequest = true;
     else if (key === 'x') input.refuelRequest = true;
     else if (key === 'z') input.reinforceRequest = true;
+    else if (key === 'b') input.shelterRequest = true;
+    else if (key === 'v') input.beaconRequest = true;
     else if (key === 'r') input.restartRequest = true;
     else if (key === 'Enter') input.startRequest = true;
   });
@@ -100,6 +104,8 @@ export function pollWorldInput(input, camera, world) {
     eatMeal: input.eatMealRequest,
     refuel: input.refuelRequest,
     reinforce: input.reinforceRequest,
+    shelter: input.shelterRequest,
+    beacon: input.beaconRequest,
     craft: input.craftRequest,
     aimX, aimY,
   };
@@ -114,6 +120,8 @@ export function consumeOneShots(input) {
   input.eatMealRequest = false;
   input.refuelRequest = false;
   input.reinforceRequest = false;
+  input.shelterRequest = false;
+  input.beaconRequest = false;
   input.craftRequest = false;
   input.clicked = false;
 }

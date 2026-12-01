@@ -56,11 +56,54 @@ export const ASHFANG = {
   wallTargetRange: 340,
 };
 
+// The Beacon of Dawn: the win condition. Survive to Day 3, build the beacon
+// by a workbench in daylight, light it at night and keep it burning for a
+// continuous 25s to complete the signal, then survive until dawn. The beacon
+// does not repel wolves, heal, or replace a campfire — it is a target the
+// Ashfang will chew, and the storm burns its fuel 1.5x like any fire.
+export const BEACON = {
+  unlockDay: 3,
+  woodCost: 12,
+  stoneCost: 9,
+  benchRange: 130,
+  blockRadius: 26,
+  maxHealth: 120,
+  activateWoodCost: 4,
+  burnSeconds: 45,
+  refuelWoodCost: 2,
+  refuelSeconds: 15,
+  maxFuel: 45,
+  signalSeconds: 25,
+};
+
 // One reinforced wall: stone-bound timber, 120 HP, one upgrade per wall.
 export const REINFORCE = {
   stoneCost: 3,
   health: 120,
   range: 78,
+};
+
+// The Ashstorm: a cold rain that hits on Night 3 and every third night after.
+// It is predictable — a 12s warning before nightfall, 20s of rain — and it
+// punishes exposure, not presence: an exposed fire burns 1.5x, an exposed
+// player drains hunger 1.25x. No direct damage, no extra spawns.
+export const ASHSTORM = {
+  firstNight: 3,
+  everyNights: 3,
+  warningSeconds: 12,
+  durationSeconds: 20,
+  fuelMultiplier: 1.5,
+  hungerMultiplier: 1.25,
+};
+
+// A Storm Shelter: a lean-to roof over one campfire. It blocks the storm, not
+// the cold — the shelter itself gives no heat, light, healing, or cooking;
+// those still need a lit fire underneath it.
+export const SHELTER = {
+  woodCost: 6,
+  stoneCost: 3,
+  range: 78,
+  radius: 120,
 };
 
 export const GATHER = {

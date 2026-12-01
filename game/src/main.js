@@ -3,7 +3,7 @@
 import { DAY_LENGTH_SECONDS, STEP, VIEW_HEIGHT, VIEW_WIDTH } from './config.js';
 import { createWorld, resetWorld, stepWorld } from './world.js';
 import { createInput, consumeOneShots, pollWorldInput, restartPressed, startPressed } from './input.js';
-import { cameraFor, drawGameOver, drawHud, drawTitle, drawWorld, SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+import { cameraFor, drawGameOver, drawHud, drawTitle, drawVictory, drawWorld, SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN } from './render.js';
 import { stageShot, stageTitle } from './shots.js';
 import { craftTorch } from './build.js';
 
@@ -35,6 +35,7 @@ function drawFrame() {
   else {
     drawHud(ctx, world, screen);
     if (screen === SCREEN_OVER) drawGameOver(ctx, world);
+    else if (screen === SCREEN_WIN) drawVictory(ctx, world);
   }
 }
 
@@ -55,7 +56,7 @@ function tick(time) {
     }
     accumulator += dt;
     while (accumulator >= STEP) {
-      stepWorld(world, STEP, { mx: 0, my: 0, gather: false, attack: false, build: null, eat: false, cook: false, eatMeal: false, refuel: false, reinforce: false, aimX: world.player.x, aimY: world.player.y }, DAY_LENGTH_SECONDS);
+      stepWorld(world, STEP, { mx: 0, my: 0, gather: false, attack: false, build: null, eat: false, cook: false, eatMeal: false, refuel: false, reinforce: false, shelter: false, aimX: world.player.x, aimY: world.player.y }, DAY_LENGTH_SECONDS);
       accumulator -= STEP;
     }
   } else if (screen === SCREEN_PLAY) {
@@ -78,6 +79,8 @@ function tick(time) {
         frameInput.eatMeal = false;
         frameInput.refuel = false;
         frameInput.reinforce = false;
+        frameInput.shelter = false;
+        frameInput.beacon = false;
         frameInput.craft = false;
         consumeOneShots(input);
         consumed = true;
@@ -86,6 +89,17 @@ function tick(time) {
     if (world.gameOver) {
       screen = SCREEN_OVER;
       announce('Game over. Press R to try again.');
+    } else if (world.victory) {
+      // Death on the dawn tick itself still counts as a loss: gameOver wins.
+      screen = SCREEN_WIN;
+      announce('The signal was seen! Press Enter to keep surviving.');
+    }
+  } else if (screen === SCREEN_WIN) {
+    // Continue Surviving: the win is banked, endless mode carries on.
+    if (startPressed(input)) {
+      world.victory = false;
+      screen = SCREEN_PLAY;
+      announce('Endless mode — the wild goes on.');
     }
   } else if (screen === SCREEN_OVER) {
     if (restartPressed(input)) {
