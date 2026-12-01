@@ -5,12 +5,13 @@ import { isFireLit, isFireSheltered, isTorchLit } from './build.js';
 import { darknessLevel, isNight, playerShelteredFromStorm, stormActive, stormWarningSeconds } from './world.js';
 import { dodgeStatusLine, inventorySlots, playerScore, playerStatus } from './player.js';
 import { beaconStatusLine, beaconUnderAttack, isBeaconLit } from './beacon.js';
-import { fishingPrompt, isNearShore } from './fishing.js';
+import { fishingPrompt } from './fishing.js';
 import { makeSeededRandom } from './random.js';
-import { zoneAt, ZONE_MIRE, ZONE_RIDGE, inPoisonFog } from './zones.js';
+import { zoneAt, ZONE_MIRE, ZONE_RIDGE, inPoisonFog, isNearShore } from './zones.js';
 import { bossHealthRatio } from './boss.js';
 import { equipmentStatusLine } from './equipment.js';
 import { exertionStatusLine, isTired } from './exertion.js';
+import { effectiveExertion, skillsStatusLine, survivalStatusLine } from './survival.js';
 import { watchtowerRevealed } from './base.js';
 
 export const SCREEN_TITLE = 'title';
@@ -54,6 +55,7 @@ export function drawWorld(ctx, world, camera) {
   for (const tower of world.watchtowers || []) drawables.push({ y: tower.y, draw: () => drawWatchtower(ctx, tower, camera) });
   for (const trap of world.traps || []) drawables.push({ y: trap.y, draw: () => drawTrap(ctx, trap, camera) });
   for (const farm of world.farms || []) drawables.push({ y: farm.y, draw: () => drawFarm(ctx, farm, camera, world.time) });
+  for (const wh of world.warehouses || []) drawables.push({ y: wh.y, draw: () => drawWarehouse(ctx, wh, camera) });
   if (world.beacon) drawables.push({ y: world.beacon.y, draw: () => drawBeacon(ctx, world.beacon, camera, world.time) });
   for (const wolf of world.wolves) drawables.push({ y: wolf.y, draw: () => drawWolf(ctx, wolf, camera, world) });
   if (world.boss) drawables.push({ y: world.boss.y, draw: () => drawBoss(ctx, world.boss, camera, world) });
@@ -419,6 +421,27 @@ function drawTrap(ctx, trap, camera) {
     ctx.textAlign = 'center';
     ctx.fillText('SPENT — press 0 to rearm', x, y - 12);
   }
+}
+
+/** A warehouse: a timber storehouse with a plank roof and a crate. */
+function drawWarehouse(ctx, wh, camera) {
+  const x = wh.x - camera.x;
+  const y = wh.y - camera.y;
+  ctx.fillStyle = '#7a5230';
+  ctx.fillRect(x - 26, y - 26, 52, 30);
+  ctx.fillStyle = '#5d3d22';
+  ctx.beginPath();
+  ctx.moveTo(x - 30, y - 26);
+  ctx.lineTo(x, y - 44);
+  ctx.lineTo(x + 30, y - 26);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#a9743c';
+  ctx.fillRect(x - 8, y - 14, 16, 18);
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('WAREHOUSE', x, y + 18);
 }
 
 /** A farm plot: tilled soil, sprouts while growing, red berries when ready. */
@@ -1234,8 +1257,10 @@ export function drawHud(ctx, world, screen) {
   const player = world.player;
   const night = isNight(world);
   ctx.save();
-  // Top-left panel: day, clock, health, hunger, exertion, dodge.
-  drawPanel(ctx, 12, 12, 300, 160);
+  // Top-left panel: day, clock, health, hunger, thirst, warmth,
+  // exertion, dodge. v11 grows the panel (160 -> 240) for the two new
+  // bars and the survival + skills lines.
+  drawPanel(ctx, 12, 12, 300, 240);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 20px sans-serif';
   ctx.textAlign = 'left';
@@ -1244,20 +1269,30 @@ export function drawHud(ctx, world, screen) {
   ctx.fillText(night ? '🌙 NIGHT — wolves hunt' : '☀️ DAYTIME — gather!', 108, 38);
   drawBar(ctx, 26, 50, 272, 16, player.health / PLAYER.maxHealth, '#e74c3c', '❤ HP');
   drawBar(ctx, 26, 74, 272, 16, player.hunger / PLAYER.maxHunger, '#f39c12', '🍖 FOOD');
-  drawBar(ctx, 26, 98, 272, 14, (player.exertion || 0) / 100, isTired(world) ? '#e74c3c' : '#7db8ff', '⚡ EXERT');
+  drawBar(ctx, 26, 98, 272, 14, (player.thirst ?? 100) / 100, '#4aa3df', '💧 THIRST');
+  drawBar(ctx, 26, 122, 272, 14, (player.warmth ?? 100) / 100, '#ff7a1a', '🔥 WARMTH');
+  drawBar(ctx, 26, 146, 272, 14, effectiveExertion(world) / 100, isTired(world) ? '#e74c3c' : '#7db8ff', '⚡ EXERT');
   // Objective line: the Beacon of Dawn, always one line under the bars.
   ctx.fillStyle = '#ffe66d';
   ctx.font = 'bold 13px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(beaconStatusLine(world), 26, 132);
+  ctx.fillText(beaconStatusLine(world), 26, 164);
   // Equipment line: axe tier, armor, ore, hides.
   ctx.fillStyle = '#d8b25a';
   ctx.font = 'bold 13px sans-serif';
-  ctx.fillText(equipmentStatusLine(world), 26, 148);
+  ctx.fillText(equipmentStatusLine(world), 26, 180);
   // Dodge line: ready, cooling down, or unaffordable — under the objective.
   ctx.fillStyle = '#7db8ff';
   ctx.font = 'bold 13px sans-serif';
-  ctx.fillText(dodgeStatusLine(world), 26, 164);
+  ctx.fillText(dodgeStatusLine(world), 26, 196);
+  // Survival line: bleeding / sickness / sleep / fatigue / morale.
+  ctx.fillStyle = '#ffb3b3';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.fillText(survivalStatusLine(world), 26, 212);
+  // Skills line: Woodcutting / Fishing / Combat levels.
+  ctx.fillStyle = '#9dff8a';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.fillText(skillsStatusLine(world), 26, 228);
   // Day progress dial, top centre.
   const dialX = VIEW_WIDTH / 2;
   ctx.fillStyle = 'rgba(0,0,0,0.55)';
@@ -1357,15 +1392,15 @@ export function drawHud(ctx, world, screen) {
   ctx.fillText(`[B] Storm shelter (${SHELTER.woodCost} wood ${SHELTER.stoneCost} stone)`, 24, VIEW_HEIGHT - 298);
   ctx.fillText(`[V] Beacon — build / light / stoke (Day ${BEACON.unlockDay}+)`, 24, VIEW_HEIGHT - 278);
   ctx.fillText(`[H] Repair beacon (${REPAIR.woodCost} wood → +${REPAIR.heal} HP)`, 24, VIEW_HEIGHT - 258);
-  ctx.fillText('[J] Craft fishing rod (4 wood 2 stone, at bench)', 24, VIEW_HEIGHT - 238);
-  ctx.fillText('[Q] Fish at the pond shore (stand still 3s)', 24, VIEW_HEIGHT - 218);
-  ctx.fillText('[K] Cook fish meal (1 fish 1 wood, at fire)', 24, VIEW_HEIGHT - 198);
-  ctx.fillText('[6] Upgrade bench (T2 6w+4s, T3 8w+4o)', 24, VIEW_HEIGHT - 178);
-  ctx.fillText('[7] Craft axe (T2 iron, T3 steel)', 24, VIEW_HEIGHT - 158);
-  ctx.fillText('[8] Craft armor (leather, then iron)', 24, VIEW_HEIGHT - 138);
-  ctx.fillText('[9] Watchtower (6w+4s, max 2)', 24, VIEW_HEIGHT - 118);
-  ctx.fillText('[0] Trap (4w+2s, max 3; rearm 1w)', 24, VIEW_HEIGHT - 98);
-  ctx.fillText('[U] Farm (4w+2s, plant/harvest, max 2)', 24, VIEW_HEIGHT - 78);
+  ctx.fillText('[J] Rod (4w+2s, at bench)   [Q] Fish at shore (3s)', 24, VIEW_HEIGHT - 238);
+  ctx.fillText('[K] Cook fish meal (1 fish 1 wood, at fire)', 24, VIEW_HEIGHT - 218);
+  ctx.fillText('[6] Bench up   [7] Axe   [8] Armor (at bench)', 24, VIEW_HEIGHT - 198);
+  ctx.fillText('[9] Watchtower (6w+4s, max 2)', 24, VIEW_HEIGHT - 178);
+  ctx.fillText('[0] Trap (4w+2s, max 3; rearm 1w)', 24, VIEW_HEIGHT - 158);
+  ctx.fillText('[U] Farm (4w+2s, plant/harvest, max 2)', 24, VIEW_HEIGHT - 138);
+  ctx.fillText('[T] Drink at pond (2s)   [N] Sleep at shelter (30s)', 24, VIEW_HEIGHT - 118);
+  ctx.fillText('[I] Bandage   [M] Medicine (craft at bench / use)', 24, VIEW_HEIGHT - 98);
+  ctx.fillText('[L] Warehouse (6w+4s)   [Y] Deposit   [P] Withdraw', 24, VIEW_HEIGHT - 78);
   ctx.fillText('[E] Gather / attack   [F] Eat berries', 24, VIEW_HEIGHT - 58);
   ctx.fillText(`[Space] Dodge — ${DODGE.distance}px, ${DODGE.hungerCost} hunger`, 24, VIEW_HEIGHT - 38);
   // Log, bottom right.
@@ -1483,7 +1518,7 @@ export function drawTitle(ctx, world) {
   ctx.font = '16px sans-serif';
   ctx.fillText('WASD / arrows — move      Mouse / E — gather & fight      Space — dodge', VIEW_WIDTH / 2, 360);
   ctx.fillText('1 campfire · 2 wall · 3 workbench · 4 craft torch · 5 plant torch · C cook · G eat meal · F eat · X stoke fire · Z reinforce wall · B storm shelter · V beacon', VIEW_WIDTH / 2, 388);
-  ctx.fillText('J craft fishing rod · Q fish at the pond shore · K cook fish meal (at a lit fire)', VIEW_WIDTH / 2, 416);
+  ctx.fillText('J craft fishing rod · Q fish at the pond shore · K cook fish meal (at a lit fire) · T drink · N sleep · I bandage · M medicine · L warehouse', VIEW_WIDTH / 2, 416);
   ctx.fillStyle = '#ffe66d';
   ctx.font = 'bold 22px sans-serif';
   ctx.fillText('Click or press Enter to begin', VIEW_WIDTH / 2, 452);

@@ -96,6 +96,13 @@ function tick(time) {
         frameInput.buildWatchtower = false;
         frameInput.buildTrap = false;
         frameInput.farm = false;
+        // v11 one-shots.
+        frameInput.drink = false;
+        frameInput.sleep = false;
+        frameInput.bandage = false;
+        frameInput.medicine = false;
+        frameInput.deposit = false;
+        frameInput.withdraw = false;
         consumeOneShots(input);
         consumed = true;
       }

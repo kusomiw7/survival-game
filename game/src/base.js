@@ -13,6 +13,7 @@
 //     harvest 3 berries. A harvested plot is empty again, ready to replant.
 // Storage is deferred: no inventory constraint justifies it.
 import { FARM, TRAP, WATCHTOWER } from './config.js';
+import { addResource, awardWoodcuttingXp } from './survival.js';
 
 function note(world, text) {
   world.log.unshift(text);
@@ -170,10 +171,12 @@ export function farmAction(world) {
       farm.ready = false;
       farm.planted = false;
       farm.growUntil = 0;
-      player.berries += FARM.harvestBerries;
-      player.berriesGathered += FARM.harvestBerries;
+      // v11: the harvest passes through the personal berry cap (99), and
+      // a completed harvest earns Woodcutting XP for what actually arrived.
+      const added = addResource(world, 'berries', FARM.harvestBerries, 'berriesGathered');
+      if (added > 0) awardWoodcuttingXp(world);
       player.farmHarvests = (player.farmHarvests || 0) + 1;
-      note(world, `Harvested ${FARM.harvestBerries} berries from the farm plot!`);
+      note(world, `Harvested ${added} berries from the farm plot!`);
       return true;
     }
     if (!farm.planted) {

@@ -443,3 +443,150 @@ export const EXERTION = {
 };
 
 export const WORLD_SEED_DEFAULT = 7;
+
+// --- Emberwild v11: the PZ needs systems (thirst, temperature, injuries /
+// illness, sleep / fatigue, morale, skills, storage + caps). Every number
+// below is a STARTING point: the adversarial suite decides, and a number
+// the tests refute gets changed with evidence. ---
+//
+// Thirst 0-100, drain 1 point per 4s (an integer tick counter, 240 fixed
+// ticks per point, so the drain is exact at any render frequency). Drink
+// at the pond shore: 2s standing still, +40. At 0: HP -1 per 5s, and
+// exertion recovery is halved.
+export const THIRST = {
+  max: 100,
+  drainSecondsPerPoint: 4,
+  drinkSeconds: 2,
+  drinkAmount: 40,
+  zeroDamageSeconds: 5,
+  zeroRecoveryMultiplier: 0.5,
+};
+
+// Temperature: warmth 0-100. Frost Ridge drains -2/s; leather armor
+// -25% cold drain. A lit campfire warms +6/s inside its warm radius, a
+// planted lit torch +1.5/s inside its radius. A shelter roof alone gives
+// NO warmth (v5 rule). Warmth 0 REPLACES (never multiplies) the zone
+// cold hunger penalty: at 0 warmth in the cold the 1.5x hunger drain
+// stops and freezing costs 1 HP/s instead.
+export const WARMTH = {
+  max: 100,
+  coldDrainPerSecond: 2,
+  leatherDrainMultiplier: 0.75,
+  fireRegenPerSecond: 6,
+  torchRegenPerSecond: 1.5,
+  torchRadius: 120,
+  freezeDamagePerSecond: 1,
+};
+
+// Injuries / illness / first aid: bleeding is ONE non-stacking condition.
+// A confirmed bite rolls once (gameplay stream) for bleeding: no armor
+// 25% / leather 20% / iron 15%. Bleeding costs 1 HP per 2s until a
+// bandage (1 herb + 1 hide at a workbench) stops it; sleep never cures
+// it. Sickness comes only from events — eating raw fish, or stepping
+// into the Mire poison fog — never from per-tick rolls. Medicine (2
+// herbs at a workbench) cures it. Raw berries are SAFE (v8 economy).
+export const INJURY = {
+  bleedChance: { none: 0.25, leather: 0.20, iron: 0.15 },
+  bleedDamageSeconds: 2,
+  bandageHerbs: 1,
+  bandageHides: 1,
+  medicineHerbs: 2,
+  starterBandages: 1,
+};
+
+// Sickness: the only penalty is halved exertion recovery (it shares the
+// combined recovery floor with thirst and morale).
+export const SICKNESS = {
+  recoveryMultiplier: 0.5,
+};
+
+// Sleep / fatigue: fatigue 0-100, passive +0.15/s awake plus a strenuous
+// contribution (combat swing +0.2, gather swing +0.1, dodge +0.5). Sleep
+// at a shelter roof, 30s, removes 70 fatigue + 20 HP — but no HP when
+// fatigue is already low (no sleep-heal spam). E_effective = min(100,
+// E + 0.5F): fatigue feeds the Tired threshold, it NEVER halves the
+// exertion cap. The world keeps running during sleep; damage interrupts;
+// no sleep while the beacon burns (siege) or a wolf is close.
+export const SLEEP = {
+  max: 100,
+  passivePerSecond: 0.15,
+  swingFatigue: 0.2,
+  gatherFatigue: 0.1,
+  dodgeFatigue: 0.5,
+  sleepSeconds: 30,
+  fatigueRemoved: 70,
+  healHp: 20,
+  healMinStartFatigue: 20,
+  siegeBlockRadius: 300,
+  wakeRadius: 200,
+  nightfallBufferSeconds: 35,
+};
+
+// Morale 0-100, EVENT-based only (no per-tick drain). Drops on
+// heavy-damage / beacon-damage / HP<25 events (each source has its own
+// cooldown); rises on meals, Ashfang kills, beacon lighting (once per
+// night). Below 30: exertion recovery halved.
+export const MORALE = {
+  max: 100,
+  start: 70,
+  lowThreshold: 30,
+  lowRecoveryMultiplier: 0.5,
+  heavyDamageThreshold: 15,
+  heavyDamageDrop: 8,
+  heavyDamageCooldownSeconds: 5,
+  beaconDamageDrop: 5,
+  beaconDamageCooldownSeconds: 10,
+  lowHpThreshold: 25,
+  lowHpDrop: 10,
+  lowHpCooldownSeconds: 10,
+  mealRise: 5,
+  ashfangKillRise: 10,
+  beaconLitRise: 10,
+};
+
+// Skills: Woodcutting / Fishing / Combat. XP only on completed meaningful
+// actions (a successful harvest, a completed catch, a damaging hit —
+// never an empty swing). Cumulative thresholds 0/10/30/70/150/300 give
+// levels 0-5; each level is +5% (cap +25%): woodcutting speeds
+// gathering, fishing shortens the cast, combat speeds swing recovery
+// (the 0.28s recovery phase x (1 - 5%/level), 0.21s at level 5; the
+// swing cycle is the 0.10s windup plus the recovery, 0.38s -> 0.31s).
+// Combat was damage in the starting point (+25% at level 5): the
+// max-skill test REFUTED it — level-5 steel dealt 44 x 1.25 = 55 and
+// one-shot a 55 HP wolf (probe-combat5, seed 7). The Ashlord TTK at
+// level-5 damage was 9.4s (not below ~8s), so damage was not the
+// problem for the boss — the one-shot was. Do NOT inflate enemy HP.
+export const SKILLS = {
+  thresholds: [10, 30, 70, 150, 300],
+  bonusPerLevel: 0.05,
+  maxLevel: 5,
+  woodcuttingXpPerYield: 1,
+  fishingXpPerCatch: 3,
+  combatXpPerHit: 1,
+};
+
+/** The level for a cumulative XP total: thresholds 10/30/70/150/300. */
+export function skillLevelFor(xp) {
+  let level = 0;
+  for (const t of SKILLS.thresholds) if (xp >= t) level += 1;
+  return Math.min(SKILLS.maxLevel, level);
+}
+
+// Storage + caps: personal caps wood/stone/berries 99, ore/hides 50
+// (herbs, fish, meals, torches are uncapped). A warehouse (6 wood +
+// 4 stone, max 2) holds 297/150, LOCAL ONLY — deposit/withdraw within
+// 130px of it, no remote access. Yields that overflow a cap are lost,
+// and XP/score count only what actually entered the inventory.
+export const STORAGE = {
+  personalCaps: { wood: 99, stone: 99, berries: 99, ore: 50, hides: 50 },
+  warehouseWood: 6,
+  warehouseStone: 4,
+  warehouseCaps: { wood: 297, stone: 297, berries: 297, ore: 150, hides: 150 },
+  warehouseMaxCount: 2,
+  interactRange: 130,
+};
+
+// The combined exertion-recovery multiplier floor: thirst-0, sickness
+// and low morale each halve recovery, but three halvings (0.125x) would
+// mean a minute to recover 60 exertion beside a fire — the floor is 0.35x.
+export const RECOVERY_FLOOR = 0.35;

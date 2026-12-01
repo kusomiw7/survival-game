@@ -27,6 +27,11 @@ export function playerScore(world) {
 export function playerStatus(world) {
   const player = world.player;
   if (world.gameOver) return `You fell on Day ${world.day}.`;
+  // v11 survival warnings come first — they are the urgent ones.
+  if (player.bleeding) return 'Bleeding! Use a bandage (I).';
+  if (player.sick) return 'Sick! Take medicine (M).';
+  if ((player.thirst ?? 100) <= 25) return 'Thirsty! Drink at the pond (T).';
+  if ((player.warmth ?? 100) <= 20) return 'Freezing! Warm up by a fire.';
   if (player.hunger <= 0) return 'Starving! Eat berries (F).';
   if (player.health < 30) return 'Hurt! Rest by the campfire.';
   if (world.clock >= 0.58 && world.clock < 0.96) return 'Night — wolves hunt. Stay in the light!';
@@ -46,8 +51,8 @@ export function playerNearFire(world) {
 }
 
 /** Inventory counts in HUD order: wood, stone, berries, fish, meals, torches,
- * ore, hides, herbs. The fish slot also carries the rod: a 🎣 in the label
- * means the player owns a fishing rod. */
+ * ore, hides, herbs, bandages, medicine. The fish slot also carries the rod:
+ * a 🎣 in the label means the player owns a fishing rod. */
 export function inventorySlots(world) {
   const player = world.player;
   return [
@@ -60,5 +65,7 @@ export function inventorySlots(world) {
     { key: 'ore', label: 'Ore', count: player.ore, colour: '#d8b25a' },
     { key: 'hide', label: 'Hides', count: player.hides, colour: '#8a6d4b' },
     { key: 'herb', label: 'Herbs', count: player.herbs, colour: '#7ddc8a' },
+    { key: 'bandage', label: 'Bandages', count: player.bandages || 0, colour: '#e8e8e8' },
+    { key: 'medicine', label: 'Medicine', count: player.medicine || 0, colour: '#c39bd3' },
   ];
 }

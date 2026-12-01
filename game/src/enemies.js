@@ -14,6 +14,7 @@ import { ASHFANG, BEACON, BURROWER, COMBAT, CRAFT, ELITE, PLAYER, SIEGE, SPITTER
 import { isFireLit, isTorchLit, wallBetween } from './build.js';
 import { beaconTarget, chewBeaconBy } from './beacon.js';
 import { damagePlayer } from './equipment.js';
+import { maybeBleed } from './survival.js';
 
 function wolfDistance(ax, ay, bx, by) {
   return Math.hypot(ax - bx, ay - by);
@@ -225,6 +226,11 @@ export function stepWolf(world, wolf, dt) {
       damagePlayer(world, stats.damage, wolf.variant === 'ashfang'
         ? 'An Ashfang mauls you!'
         : wolf.variant === 'elite' ? 'An elite wolf mauls you!' : 'A wolf bites you!');
+      // v11: a confirmed bite rolls once for bleeding (no armor 25% /
+      // leather 20% / iron 15%, non-stacking, one gameplay-stream draw).
+      // Spitter globs, burrower eruptions and boss strikes are not bites
+      // and never roll.
+      maybeBleed(world);
       if (world.particles) {
         const detail = world.visualDetail === undefined ? 1 : world.visualDetail;
         for (let i = 0; i < Math.round(10 * detail); i += 1) {

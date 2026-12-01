@@ -8,6 +8,7 @@
 // each tick and checks signalComplete at dawn.
 // This module imports config only: no cycle back into world.js.
 import { ASHFANG, BEACON, NIGHT_END, NIGHT_START, REPAIR, SIEGE } from './config.js';
+import { onBeaconDamage, onBeaconLit } from './survival.js';
 
 function note(world, text) {
   world.log.unshift(text);
@@ -105,6 +106,8 @@ export function activateBeacon(world) {
   beacon.lit = true;
   beacon.fuel = BEACON.burnSeconds;
   beacon.signal = 0;
+  // v11: lighting the beacon raises morale (+10), once per night.
+  onBeaconLit(world);
   // Ignition draws the siege: a 3s warning, then up to 2 ordinary wolves
   // are assigned to the beacon while it burns.
   world.siegeWarnUntil = world.time + 3;
@@ -234,6 +237,8 @@ export function chewBeaconBy(world, wolf, beacon) {
   beacon.health = Math.max(0, beacon.health - damage);
   beacon.flash = 0.25;
   world.beaconAttackedAt = world.time;
+  // v11: the beacon taking damage costs morale (-5, at most once per 10s).
+  onBeaconDamage(world);
   if (world.particles) {
     const detail = world.visualDetail === undefined ? 1 : world.visualDetail;
     const random = world.rngVisual || Math.random;

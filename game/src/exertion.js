@@ -11,12 +11,22 @@
 //   removes exertion directly.
 // Everything runs on fixed simulation ticks, the value is stored in the
 // gameplay state, and it enters the gameplay hash.
+//
+// v11: the Tired check runs on the EFFECTIVE exertion, E_effective =
+// min(100, E + 0.5F) (fatigue feeds the threshold, never the cap), and
+// the recovery rate is multiplied by the combined v11 factor (thirst-0,
+// sickness, low morale — floored at 0.35x).
 import { EXERTION, PLAYER } from './config.js';
 import { isFireLit } from './build.js';
+import { effectiveExertion, recoveryRateMultiplier } from './survival.js';
 
-/** True while the player counts as "Tired": recovery is 1.2x. */
+/**
+ * True while the player counts as "Tired": recovery is 1.2x. v11: the
+ * check runs on the EFFECTIVE exertion, E_effective = min(100, E + 0.5F)
+ * — fatigue feeds the threshold, it never halves the cap.
+ */
 export function isTired(world) {
-  return (world.player.exertion || 0) >= EXERTION.tiredThreshold;
+  return effectiveExertion(world) >= EXERTION.tiredThreshold;
 }
 
 /** The attack-recovery multiplier right now: 1.2x when Tired, else 1.0x. */
@@ -74,11 +84,13 @@ export function stepExertion(world, dt, { moving, active, inHazard }) {
   // -99 and skip the delay entirely for any strenuous action at t=0.
   if (world.time - (p.lastStrenuousAt ?? -99) < EXERTION.recoverDelaySeconds) return;
   const rate = nearLitFire(world) ? EXERTION.recoverNearFirePerSecond : EXERTION.recoverPerSecond;
-  p.exertion = Math.max(0, p.exertion - rate * dt);
+  // v11: thirst-0, sickness and low morale each halve the recovery rate,
+  // floored at 0.35x combined — never 0.125x.
+  p.exertion = Math.max(0, p.exertion - rate * recoveryRateMultiplier(world) * dt);
 }
 
-/** One-line exertion status for the HUD. */
+/** One-line exertion status for the HUD (effective exertion: fatigue counts). */
 export function exertionStatusLine(world) {
-  const e = Math.round(world.player.exertion || 0);
+  const e = Math.round(effectiveExertion(world));
   return isTired(world) ? `⚡ Exertion ${e}/100 — TIRED (recovery 1.2x)` : `⚡ Exertion ${e}/100`;
 }

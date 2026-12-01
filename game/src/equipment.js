@@ -10,6 +10,7 @@
 // The counterattack bonus is 1.5x (v9): stone counter 51, iron counter
 // 57 (one iron counter kills a 55 HP wolf), steel counter 66.
 import { COMBAT, EQUIPMENT } from './config.js';
+import { onHeavyDamage, onLowHp } from './survival.js';
 
 function note(world, text) {
   world.log.unshift(text);
@@ -48,12 +49,18 @@ export function armorReduction(world) {
  */
 export function damagePlayer(world, amount, label) {
   const player = world.player;
+  const before = player.health;
   const dealt = amount * (1 - armorReduction(world));
   player.health = Math.max(0, player.health - dealt);
   player.hurtFlash = 0.35;
   player.bitesTaken = (player.bitesTaken || 0) + 1;
   player.biteDamage = (player.biteDamage || 0) + dealt;
   world.shake = 0.8;
+  // v11 morale events: a single heavy hit (15+ HP after armor) and
+  // health crossing below 25 both cost morale (each source has its own
+  // cooldown, so one bad night cannot zero it in seconds).
+  onHeavyDamage(world, dealt);
+  onLowHp(world, before, player.health);
   if (world.log) {
     const line = label ? `${label} (-${Math.round(dealt)} HP)` : `You take ${Math.round(dealt)} damage!`;
     world.log.unshift(line);

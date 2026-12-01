@@ -3,6 +3,7 @@
 // puts back real health and hunger, but it costs berries and a fire to stand by.
 import { COOK, FISHING, PLAYER } from './config.js';
 import { isFireLit } from './build.js';
+import { onMealEaten } from './survival.js';
 
 function note(world, text) {
   world.log.unshift(text);
@@ -103,6 +104,8 @@ export function eatMeal(world) {
   player.meals -= 1;
   player.hunger = Math.min(PLAYER.maxHunger, player.hunger + COOK.mealHunger);
   player.health = Math.min(PLAYER.maxHealth, player.health + COOK.mealHealth);
+  // v11: eating a cooked meal raises morale (+5).
+  onMealEaten(world);
   floater(world, player.x, player.y - 28, `+${COOK.mealHunger} food +${COOK.mealHealth} HP`, '#9dff8a');
   mealParticles(world, player.x, player.y);
   return true;

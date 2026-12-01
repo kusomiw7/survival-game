@@ -13,11 +13,10 @@
 // options pick the strategy; the pilot is the same legitimate-input
 // machine, extended with zone routing (waypoints through the gates) and a
 // boss pilot that reads only the boss's windup telegraphs.
-import { STEP, DAY_LENGTH_SECONDS, PLAYER, BEACON, CRAFT, DODGE, WORLD_HEIGHT, WORLD_WIDTH, ASHLORD } from './config.js';
+import { STEP, DAY_LENGTH_SECONDS, PLAYER, BEACON, CRAFT, DODGE, WORLD_HEIGHT, WORLD_WIDTH, ASHLORD, STORAGE, SHELTER } from './config.js';
 import { resetWorld, stepWorld, isNight, stormActive } from './world.js';
 import { isFireLit } from './build.js';
-import { isNearShore } from './fishing.js';
-import { routeWaypoints, nearestOre, nearestHerb, campPosition, inHazard } from './zones.js';
+import { routeWaypoints, nearestOre, nearestHerb, campPosition, inHazard, inCold, isNearShore } from './zones.js';
 
 // Camp layout, absolute coordinates. Spawn is (1300, 940); the starter
 // campfire sits at (1390, 880). The walls sit in a cluster east/south of the
@@ -122,6 +121,10 @@ function baseInput(world, extra = {}) {
     // v10: equipment and base upgrades.
     upgradeBench: false, craftAxe: false, craftArmor: false,
     buildWatchtower: false, buildTrap: false, farm: false,
+    // v11: T drink, N sleep, I bandage, M medicine, L warehouse
+    // (build: 'warehouse'), Y deposit, P withdraw.
+    drink: false, sleep: false, bandage: false, medicine: false,
+    deposit: false, withdraw: false,
     aimX: p.x, aimY: p.y, ...extra,
   };
 }
@@ -166,6 +169,67 @@ function gatherHerbStep(world, state) {
     return baseInput(world, { gather: true, aimX: node.x, aimY: node.y });
   }
   return navigateTo(world, node.x, node.y) || baseInput(world);
+}
+
+// ---------------------------------------------------------------- v11 pilot
+// helpers: thirst, safe herbs, warming fires, sleep, first aid.
+
+/** The nearest SAFE herb: outside the poison fog (x < 2100) and within
+ * maxDist of the player. Herbs deeper in the Mire are never worth the
+ * fog — the pilot gathers bandage material only where it is safe. */
+function safeHerbNear(world, maxDist) {
+  const p = world.player;
+  let best = null;
+  let bestDist = maxDist;
+  for (const herb of world.herbs || []) {
+    if (herb.hitsLeft <= 0) continue;
+    if (herb.x >= 2100) continue; // poison fog starts at x = 2100
+    const d = dist(p.x, p.y, herb.x, herb.y);
+    if (d < bestDist) { bestDist = d; best = herb; }
+  }
+  return best ? { node: best, d: bestDist } : null;
+}
+
+/** Walk to a safe herb and gather it. Returns an input while travelling /
+ * gathering, or null when no safe herb is in range. */
+function gatherSafeHerbStep(world, state, maxDist = 400) {
+  const p = world.player;
+  const found = safeHerbNear(world, maxDist);
+  if (!found) return null;
+  const { node, d } = found;
+  if (d < PLAYER.gatherRange) {
+    return baseInput(world, { gather: true, aimX: node.x, aimY: node.y });
+  }
+  return navigateTo(world, node.x, node.y) || baseInput(world);
+}
+
+/** Drink at the pond: walk to the shore, press T, then stand still for
+ * the 2s channel. Returns an input while the detour is running. */
+function drinkStep(world, state) {
+  const p = world.player;
+  // Mid-channel: stand still — any movement cancels the drink.
+  if (world.drinking && world.drinking.active) return baseInput(world);
+  if (isNearShore(world, p.x, p.y)) {
+    noteAction(state, world, 'drink');
+    return baseInput(world, { drink: true });
+  }
+  return navigateTo(world, POND_SHORE.x, POND_SHORE.y) || baseInput(world, { drink: true });
+}
+
+/** First aid, highest priority in every pilot: use a bandage the moment
+ * the pilot is bleeding (and has one), take medicine when sick. Returns
+ * an input, or null when no first aid is needed. */
+function firstAidStep(world, state) {
+  const p = world.player;
+  if (p.bleeding && (p.bandages || 0) > 0) {
+    noteAction(state, world, 'use-bandage');
+    return baseInput(world, { bandage: true });
+  }
+  if (p.sick && (p.medicine || 0) > 0) {
+    noteAction(state, world, 'use-medicine');
+    return baseInput(world, { medicine: true });
+  }
+  return null;
 }
 
 /**
@@ -284,6 +348,9 @@ function bossPilot(world, state) {
   const p = world.player;
   const boss = world.boss;
   if (!boss) return nightPilot(world, state);
+  // v11: bleed first — a bandage now is worth more than a swing.
+  const aid = firstAidStep(world, state);
+  if (aid) return aid;
   // Eat when hurt and a meal is on hand — before anything else.
   if (p.health < 50 && p.meals > 0) return baseInput(world, { eatMeal: true });
   if (p.health < 35 && p.berries > 0) return baseInput(world, { eat: true });
@@ -342,6 +409,10 @@ function bossPilot(world, state) {
 export function replayPilot(world, state) {
   const night = isNight(world);
   let input;
+  // v11: a sleeping pilot stands still — no pilot (day, night, siege, or
+  // boss) may move it, or the sleep is lost to its own input (a farm
+  // harvest or a drink detour mid-sleep wakes the sleeper).
+  if (world.player.sleeping) return applyStuckRecovery(world, state, baseInput(world));
   // Night 5: Ashlord is active — the boss pilot runs the fight. The boss
   // is stepped after the pack, so the pilot's killing blow resolves first.
   if (world.boss) input = bossPilot(world, state);
@@ -354,6 +425,9 @@ export function replayPilot(world, state) {
 function siegePilot(world, state) {
   const dodge = maybeDodge(world, state);
   if (dodge) return dodge;
+  // v11: bleed first — a bandage now is worth more than a swing.
+  const aid = firstAidStep(world, state);
+  if (aid) return aid;
   const p = world.player;
   const beacon = world.beacon;
   const fire = world.fires[0];
@@ -478,6 +552,9 @@ function lateFishingStep(world, state) {
 function nightPilot(world, state) {
   const dodge = maybeDodge(world, state);
   if (dodge) return dodge;
+  // v11: bleed first — a bandage now is worth more than a swing.
+  const aid = firstAidStep(world, state);
+  if (aid) return aid;
   const p = world.player;
   const fire = world.fires[0];
   if (fire && isFireLit(fire) && fire.fuel < 25 && p.wood >= 2) {
@@ -512,6 +589,16 @@ function dayPilot(world, state) {
   const fire = world.fires[0];
   const task = state.task;
 
+  // v11: daytime defence — the day pilot never dodged or fought back, so
+  // a wolf could bite it repeatedly while it tried to drink (seed 7:
+  // 15 drink presses, 1 completed, and the pilot entered Night 5
+  // bleeding with 0 bandages and died in the boss fight after killing
+  // Ashlord). Dodge a windup first, then fight a wolf inside 130px
+  // instead of ignoring it. Distant wolves are not chased — the day's
+  // work comes first.
+  const dodge = maybeDodge(world, state);
+  if (dodge) return dodge;
+
   // Mid-cast: stand still. Any movement cancels the cast.
   if (world.fishing && world.fishing.active) return baseInput(world);
   // Late-fishing return (strategy C): a fish caught at night gets cooked
@@ -529,9 +616,82 @@ function dayPilot(world, state) {
     }
   }
 
+  // v11: first aid first — a bleeding pilot uses a bandage immediately.
+  const aid = firstAidStep(world, state);
+  if (aid) return aid;
+  // v11: craft bandages to 2 when standing at the bench with a herb and
+  // a hide on hand (the bench press crafts when not bleeding).
+  const bench = world.workbenches[0];
+  if (bench && (p.bandages || 0) < 2 && (p.herbs || 0) >= 1 && (p.hides || 0) >= 1
+      && dist(p.x, p.y, bench.x, bench.y) < 130) {
+    noteAction(state, world, 'craft-bandage');
+    return baseInput(world, { bandage: true });
+  }
+  // v11: bleeding with no bandage and no herb — go get a safe herb now,
+  // wherever the nearest one is. Bleeding out costs more than the walk.
+  if (p.bleeding && (p.bandages || 0) === 0 && (p.herbs || 0) < 1) {
+    const herbStep = gatherSafeHerbStep(world, state, 1e9);
+    if (herbStep) return herbStep;
+  }
+  // v11: fight a wolf that is already on the pilot — inside 130px it is
+  // about to bite, and the drink channel (or a gather swing) cancels on
+  // any damage. Move to it and swing in range; do not chase further.
+  const nearWolf = world.wolves.find((w) => dist(w.x, w.y, p.x, p.y) < 130);
+  if (nearWolf) {
+    const d = dist(nearWolf.x, nearWolf.y, p.x, p.y);
+    const mv = moveToward(p.x, p.y, nearWolf.x, nearWolf.y);
+    return baseInput(world, { mx: mv.mx, my: mv.my, attack: d < 110, aimX: nearWolf.x, aimY: nearWolf.y });
+  }
+  // v11: thirst — detour to the pond when thirst drops below 50 (below
+  // 30 on the Ridge expedition, where the walk back is long). One drink
+  // (+40) from below 50 leaves thirst at 85+, so the detour ends there.
+  const drinkAt = state.task === 'ore-expedition' ? 30 : 50;
+  if (state.drinking || p.thirst < drinkAt) {
+    if (p.thirst >= 85) state.drinking = false;
+    else {
+      state.drinking = true;
+      return drinkStep(world, state);
+    }
+  }
+
+  // v11: harvest a ripe farm when passing near it — a player does not let
+  // a ripe plot sit while they walk past. (Before this, the pilot only
+  // harvested in prep-night5 when meals >= 2 and wood >= 20, so a
+  // farming pilot harvested 0.4 plots/run and the farm strategy won
+  // despite its farms, not because of them. The 250px gate keeps an
+  // expedition pilot from walking home mid-ore-run to pick berries.)
+  const readyFarm = (world.farms || []).find((f) => f.ready);
+  if (readyFarm && dist(p.x, p.y, readyFarm.x, readyFarm.y) < 250) {
+    const mv = moveToward(p.x, p.y, readyFarm.x, readyFarm.y);
+    if (mv.arrived || dist(p.x, p.y, readyFarm.x, readyFarm.y) < 60) {
+      noteAction(state, world, 'harvest-farm');
+      return baseInput(world, { farm: true });
+    }
+    return baseInput(world, { mx: mv.mx, my: mv.my, aimX: readyFarm.x, aimY: readyFarm.y });
+  }
+
   // Eat when hungry, cook when berries are on hand and a fire is near.
   if (p.hunger < 40 && p.meals > 0) return baseInput(world, { eatMeal: true });
   if (p.hunger < 40 && p.berries > 0) return baseInput(world, { eat: true });
+  // v11: keep a meal stock. A cooked meal heals +30 HP; a raw berry only
+  // feeds hunger. The pilot used to cook only once (Day 1) and again in
+  // prep-night5, so a farming pilot entered Night 5 with 0 meals and 52
+  // HP and died in the boss fight (adversarial-v11: S4 0/12). A player
+  // cooks whenever they have the berries and a lit fire — so does the
+  // pilot now, whenever the stock drops below 2. The cook spends 2
+  // berries first and only falls back to herbs when berries < 2, so the
+  // guard matches that order: cook from berries only when the planting
+  // reserve (1 berry per unplanted farm plot) survives the spend, and
+  // from herbs only when berries are already below 2.
+  if (p.meals < 2 && fire && isFireLit(fire) && dist(p.x, p.y, fire.x, fire.y) < 170) {
+    const farmNeed = (world.farms || []).filter((f) => !f.planted).length;
+    const canCookBerries = p.berries >= farmNeed + 2;
+    const canCookHerbs = p.berries < 2 && p.herbs >= 2;
+    if (canCookBerries || canCookHerbs) {
+      noteAction(state, world, 'cook-meal');
+      return baseInput(world, { cook: true });
+    }
+  }
 
   // v10 full campaign: after the beacon victory (Day 4+), the beacon task
   // machine hands off to the preparation chain. The ore expedition runs
@@ -548,6 +708,26 @@ function dayPilot(world, state) {
 
   // Task machine: each task returns an input, or advances to the next task.
   if (task === 'ore-expedition') {
+    // v11: the Ridge is cold — warmth drains 2/s here. Below 40, light a
+    // warming fire on the spot and stand by it until warmth recovers to
+    // 80; the fire costs 5 wood + 3 stone, and the pilot carries both.
+    // (The warming state persists until 80 so the pilot does not
+    // yo-yo between the fire and the ore.)
+    if (inCold(p.x, p.y) && p.warmth < 80 && (state.warming || p.warmth < 40)) {
+      state.warming = true;
+      const lit = world.fires.find((f) => isFireLit(f) && dist(p.x, p.y, f.x, f.y) < 170);
+      if (lit) {
+        const mv = moveToward(p.x, p.y, lit.x, lit.y);
+        if (mv.arrived || dist(p.x, p.y, lit.x, lit.y) < 100) return baseInput(world);
+        return baseInput(world, { mx: mv.mx, my: mv.my, aimX: lit.x, aimY: lit.y });
+      }
+      if (p.wood >= 5 && p.stone >= 3) {
+        noteAction(state, world, 'build-warming-fire');
+        return buildStep(world, state, 'campfire', p.x, p.y);
+      }
+      // No materials for a fire: keep mining — warmth recovers at camp.
+      state.warming = false;
+    } else if (p.warmth >= 80) state.warming = false;
     if (p.ore >= state.oreNeeded || state.oreNeeded === 0) {
       noteAction(state, world, 'ore-expedition-done');
       state.oreExpeditionDone = true;
@@ -674,7 +854,7 @@ function dayPilot(world, state) {
   }
   if (task === 'build-watchtower') {
     const target = state.watchtowerMode === 'heavy' ? 2 : state.watchtowerMode === 'some' ? 1 : 0;
-    if ((world.watchtowers || []).length >= target) { state.task = 'prep-night5'; return dayPilot(world, state); }
+    if ((world.watchtowers || []).length >= target) { state.task = 'build-warehouse'; return dayPilot(world, state); }
     if (p.wood < 6 || p.stone < 4) return gatherStep(world, state, p.stone < 4 ? ['rock'] : ['tree']);
     const spots = [{ x: 1500, y: 850 }, { x: 1650, y: 950 }];
     const spot = spots[(world.watchtowers || []).length % spots.length];
@@ -684,6 +864,28 @@ function dayPilot(world, state) {
       return baseInput(world, { buildWatchtower: true });
     }
     return baseInput(world, { mx: mv.mx, my: mv.my, aimX: spot.x, aimY: spot.y });
+  }
+  if (task === 'build-warehouse') {
+    // v11: one warehouse on Day 4, after the refine chain — at (1300,
+    // 1080), south-west of the camp, clear of every structure (the
+    // (1420, 1080) spot first considered sits 20px from farm 1 and fails
+    // the 56px gap check). Then deposit once and move on to Night 5 prep.
+    if ((world.warehouses || []).length >= 1) {
+      if (!state.warehouseDeposited) {
+        const wh = world.warehouses[0];
+        if (dist(p.x, p.y, wh.x, wh.y) < 130) {
+          noteAction(state, world, 'deposit-warehouse');
+          state.warehouseDeposited = true;
+          return baseInput(world, { deposit: true });
+        }
+        const mv = moveToward(p.x, p.y, wh.x, wh.y);
+        return baseInput(world, { mx: mv.mx, my: mv.my, aimX: wh.x, aimY: wh.y });
+      }
+      state.task = 'prep-night5';
+      return dayPilot(world, state);
+    }
+    if (p.wood < 6 || p.stone < 4) return gatherStep(world, state, p.stone < 4 ? ['rock'] : ['tree']);
+    return buildStep(world, state, 'warehouse', 1300 - 46, 1080 - 30);
   }
   if (task === 'prep-night5') {
     // Final prep for Night 5: stock food and wood, keep the fire stoked,
@@ -713,6 +915,17 @@ function dayPilot(world, state) {
         if (dist(p.x, p.y, fire.x, fire.y) < 120) return baseInput(world, { refuel: true });
         const mv = moveToward(p.x, p.y, fire.x + 40, fire.y + 40);
         return baseInput(world, { mx: mv.mx, my: mv.my, aimX: fire.x, aimY: fire.y });
+      }
+      // v11: sleep while holding for Night 5 — same terms as wait-night
+      // (tired, sheltered, 35s+ of daylight, no wolves near, and already
+      // standing under the roof — pressing from far away fails in a loop).
+      if (world.player.sleeping) return baseInput(world);
+      if (fire && fire.shelter && (p.fatigue || 0) >= 50 && world.clock < 0.58
+          && (0.58 - world.clock) * DAY_LENGTH_SECONDS >= 35
+          && dist(p.x, p.y, fire.x, fire.y) < SHELTER.radius
+          && !world.wolves.some((w) => dist(w.x, w.y, p.x, p.y) < 300)) {
+        noteAction(state, world, 'sleep');
+        return baseInput(world, { sleep: true });
       }
       if (fire) {
         const mv = moveToward(p.x, p.y, fire.x + 50, fire.y + 40);
@@ -835,6 +1048,16 @@ function dayPilot(world, state) {
       const mv = moveToward(p.x, p.y, fire.x + 40, fire.y + 40);
       return baseInput(world, { mx: mv.mx, my: mv.my, aimX: fire.x, aimY: fire.y });
     }
+    // v11: at the wood cap further swings yield nothing — hold by the
+    // fire instead of wasting them (measured: 84 wasted swings and 91s
+    // pinned at the cap on seed 7 before this guard).
+    if (p.wood >= STORAGE.personalCaps.wood) {
+      if (fire) {
+        const mv = moveToward(p.x, p.y, fire.x + 50, fire.y + 40);
+        return baseInput(world, { mx: mv.mx, my: mv.my, aimX: p.x, aimY: p.y });
+      }
+      return baseInput(world);
+    }
     return gatherStep(world, state, ['tree']);
   }
   if (task === 'build-beacon') {
@@ -859,6 +1082,22 @@ function dayPilot(world, state) {
     return baseInput(world, { mx: mv.mx, my: mv.my, aimX: CAMP.beaconSpot.x, aimY: CAMP.beaconSpot.y });
   }
   // wait-night: hold by the fire until nightfall, then the siege pilot runs.
+  // v11: sleep here when tired, the shelter is built, and at least 35s of
+  // daylight remain — a 30s sleep, zero cost, under the shelter roof.
+  // (The threshold is 50, not 70: measured fatigue at wait-night entry is
+  // 52-56 across seeds, so 70 never fires and the pilot never sleeps.
+  // Sleeping at 50 still removes 70 fatigue and heals 20 HP.)
+  // The pilot must already stand under the roof (120px) before pressing:
+  // pressing from 566px away just fails in a loop and never walks to the
+  // fire. While asleep the pilot stands still; any damage wakes it.
+  if (world.player.sleeping) return baseInput(world);
+  if (fire && fire.shelter && (p.fatigue || 0) >= 50 && world.clock < 0.58
+      && (0.58 - world.clock) * DAY_LENGTH_SECONDS >= 35
+      && dist(p.x, p.y, fire.x, fire.y) < SHELTER.radius
+      && !world.wolves.some((w) => dist(w.x, w.y, p.x, p.y) < 300)) {
+    noteAction(state, world, 'sleep');
+    return baseInput(world, { sleep: true });
+  }
   if (fire) {
     const mv = moveToward(p.x, p.y, fire.x + 50, fire.y + 40);
     return baseInput(world, { mx: mv.mx, my: mv.my, aimX: p.x, aimY: p.y });
@@ -912,6 +1151,12 @@ function fishExpeditionStep(world, state) {
     return baseInput(world, { fish: true });
   }
   // 'return': walk home and cook the fish at the starter fire.
+  // v11: on the way home, pick safe herbs (x < 2100, outside the poison
+  // fog) within 400px, up to 4 herbs — bandage material for the bench.
+  if (p.fish >= 1 && (p.herbs || 0) < 4) {
+    const herbStep = gatherSafeHerbStep(world, state, 400);
+    if (herbStep) return herbStep;
+  }
   if (p.fish >= 1) {
     if (fire && isFireLit(fire) && dist(p.x, p.y, fire.x, fire.y) < 170) {
       state.fishStep = 'done';
@@ -1035,6 +1280,10 @@ export function createReplayState(options = {}) {
     oreNeeded: 0,
     oreExpeditionDone: false,
     v10Started: false,
+    // v11 pilot state: drinking detour, Ridge warming, warehouse deposit.
+    drinking: false,
+    warming: false,
+    warehouseDeposited: false,
     fishStep: 'rod',
     lateFished: false,
     lateCatchNoted: false,
@@ -1150,6 +1399,19 @@ export function runReplay(world, stopFn, maxSeconds = 400, options = {}) {
       herbsGathered: world.player.herbsGathered || 0,
       trapsTriggered: world.player.trapsTriggered || 0,
       farmHarvests: world.player.farmHarvests || 0,
+      // v11: survival state at the end of the run.
+      thirst: Math.round(world.player.thirst ?? 100),
+      warmth: Math.round(world.player.warmth ?? 100),
+      fatigue: Math.round(world.player.fatigue || 0),
+      morale: Math.round(world.player.morale ?? 70),
+      bleeding: world.player.bleeding === true,
+      sick: world.player.sick === true,
+      bandages: world.player.bandages || 0,
+      medicine: world.player.medicine || 0,
+      skillXp: { ...(world.player.skillXp || { woodcutting: 0, fishing: 0, combat: 0 }) },
+      capsHit: world.player.capsHit || 0,
+      drinksTaken: world.player.drinksTaken || 0,
+      sleepsTaken: world.player.sleepsTaken || 0,
     },
     beacon: world.beacon ? {
       hp: Math.round(world.beacon.health),
@@ -1163,6 +1425,11 @@ export function runReplay(world, stopFn, maxSeconds = 400, options = {}) {
     watchtowers: (world.watchtowers || []).length,
     traps: (world.traps || []).length,
     farms: (world.farms || []).length,
+    // v11: warehouses built, and what they hold.
+    warehouses: (world.warehouses || []).length,
+    warehouseStock: (world.warehouses || []).map((wh) => ({
+      wood: wh.wood, stone: wh.stone, berries: wh.berries, ore: wh.ore, hides: wh.hides,
+    })),
     benchTier: world.workbenches[0] ? (world.workbenches[0].tier || 1) : 0,
   };
 }

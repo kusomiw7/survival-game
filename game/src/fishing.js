@@ -10,41 +10,24 @@
 // completed 3s cast always awards exactly 1 fish when stock is available
 // (there is no catch-probability roll), and every visual effect (ripples,
 // splashes) draws from the visual stream, never the gameplay hash.
+// v11: the cast shortens with the Fishing skill (+5%/level, cap +25% —
+// the effective cast is FISHING.castSeconds / (1 + 0.05*level)), and a
+// completed catch awards 3 Fishing XP. The shoreline geometry lives in
+// zones.js (drinking needs the same test).
 import { FISHING } from './config.js';
+import { skillLevelFor } from './config.js';
+import { isNearShore } from './zones.js';
+import { awardFishingXp } from './survival.js';
 
 function note(world, text) {
   world.log.unshift(text);
   if (world.log.length > 4) world.log.length = 4;
 }
 
-/**
- * Distance from a point to the pond's elliptical shoreline, measured along
- * the radial line from the pond centre. The pond is an ellipse (rx = the
- * drawn radius, ry = 0.62 of it), not a circle: a point 48px from the
- * circle can be 86px from the ellipse on a diagonal, so the shoreline test
- * must use the real ellipse geometry.
- */
-export function distanceToShore(world, x, y) {
-  const pond = world.pond;
-  const dx = x - pond.x;
-  const dy = y - pond.y;
-  const rx = pond.radius;
-  const ry = pond.ry;
-  const len = Math.hypot(dx, dy);
-  if (len === 0) return Math.min(rx, ry);
-  // Normalised radius: 1.0 exactly on the ellipse. The ellipse radius in
-  // this direction is r(theta); the point sits at q * r(theta), so the
-  // radial distance to the shoreline is |q - 1| * r(theta).
-  const q = Math.sqrt((dx / rx) * (dx / rx) + (dy / ry) * (dy / ry));
-  const cos = dx / len;
-  const sin = dy / len;
-  const rTheta = (rx * ry) / Math.sqrt((ry * cos) * (ry * cos) + (rx * sin) * (rx * sin));
-  return Math.abs(q - 1) * rTheta;
-}
-
-/** True when the point stands within FISHING.shoreRange of the shoreline. */
-export function isNearShore(world, x, y) {
-  return distanceToShore(world, x, y) <= FISHING.shoreRange;
+/** The cast time right now: 3s at Fishing 0, 2.4s at Fishing 5. */
+export function castSeconds(world) {
+  const level = skillLevelFor(world.player.skillXp?.fishing || 0);
+  return FISHING.castSeconds / (1 + 0.05 * level);
 }
 
 /**
@@ -115,12 +98,14 @@ export function stepFishing(world, dt, input) {
     return;
   }
   fishing.elapsed += dt;
-  if (fishing.elapsed >= FISHING.castSeconds - 1e-6) {
+  if (fishing.elapsed >= castSeconds(world) - 1e-6) {
     fishing.active = false;
     fishing.elapsed = 0;
     if (world.pond.fishStock > 0) {
       world.pond.fishStock -= 1;
       player.fish += 1;
+      // v11: a completed catch is a meaningful action — 3 Fishing XP.
+      awardFishingXp(world);
       world.floaters.push({ x: player.x, y: player.y - 28, text: '+1 Fish', colour: '#5a9bc4', life: 1.1 });
       // Ripples are visual only: the visual stream supplies every draw, so
       // the splash can never steer the simulation or the gameplay hash.
@@ -147,7 +132,7 @@ export function fishingPrompt(world) {
   const fishing = world.fishing;
   const player = world.player;
   if (fishing && fishing.active) {
-    return `🎣 Fishing… stand still! ${fishing.elapsed.toFixed(1)}s / ${FISHING.castSeconds}s`;
+    return `🎣 Fishing… stand still! ${fishing.elapsed.toFixed(1)}s / ${castSeconds(world).toFixed(1)}s`;
   }
   if (isNearShore(world, player.x, player.y)) {
     if (!player.hasRod) return '🎣 No rod — craft one at the workbench (J)';

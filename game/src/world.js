@@ -1,6 +1,6 @@
 // The world of Emberwild: seeded terrain, resource nodes, the day-night clock,
 // and the one step function that advances everything a fixed tick at a time.
-import { ASHSTORM, BEACON, BOSS_NIGHT, CRAFT, FISHING, GATHER, HAZARDS, NIGHT_END, NIGHT_START, PLAYER, REPAIR, SHELTER, STEP, WORLD_HEIGHT, WORLD_SEED_DEFAULT, WORLD_WIDTH } from './config.js';
+import { ASHSTORM, BEACON, BOSS_NIGHT, CRAFT, FISHING, GATHER, HAZARDS, INJURY, MORALE, NIGHT_END, NIGHT_START, PLAYER, REPAIR, SHELTER, STEP, THIRST, WARMTH, WORLD_HEIGHT, WORLD_SEED_DEFAULT, WORLD_WIDTH } from './config.js';
 import { deriveStream, makeSeededRandom, randomInt, shuffleList } from './random.js';
 import { spawnCycleForNight, spawnWolfPack, stepProjectiles, stepWolf } from './enemies.js';
 import { buildCampfireAt, buildShelter, buildWallAt, buildWorkbenchAt, isFireLit, isFireSheltered, lightTorchAt, refuelCampfire, reinforceWall, wallBetween } from './build.js';
@@ -13,6 +13,7 @@ import { spawnBoss, stepBoss } from './boss.js';
 import { buildTrap, buildWatchtower, farmAction, stepFarms, stepTraps } from './base.js';
 import { craftArmor, craftAxe, hideDropFor, upgradeWorkbench } from './equipment.js';
 import { stepExertion } from './exertion.js';
+import { addResource, bandageAction, buildWarehouse, catchSickness, depositAll, medicineAction, onAshfangSlain, startDrinking, startSleep, stepSurvival, wakeSleep, withdrawAll } from './survival.js';
 
 export const EVENT_GAME_OVER = 1;
 export const EVENT_DAY_PASSED = 2;
@@ -47,6 +48,11 @@ export function createWorld(seed = WORLD_SEED_DEFAULT) {
     traps: [],
     farms: [],
     beacon: null,
+    // v11: warehouses (local storage) and the drink channel.
+    warehouses: [],
+    drinking: { active: false, elapsed: 0, healthAtStart: 0 },
+    moraleBeaconNight: 0,
+    lastCapLogAt: -99,
     victory: false,
     fullVictory: false,
     // Two victory milestones, independent flags: the beacon (survival
@@ -140,6 +146,12 @@ export function resetWorld(world) {
   world.traps = [];
   world.farms = [];
   world.beacon = null;
+  // v11: fresh warehouses, a fresh drink channel, a fresh beacon-light
+  // morale night.
+  world.warehouses = [];
+  world.drinking = { active: false, elapsed: 0, healthAtStart: 0 };
+  world.moraleBeaconNight = 0;
+  world.lastCapLogAt = -99;
   world.victory = false;
   world.fullVictory = false;
   world.progress = { beaconCompleted: false, ashlordDefeated: false };
@@ -196,6 +208,18 @@ export function resetWorld(world) {
     oreGathered: 0, herbsGathered: 0,
     exertion: 0, lastStrenuousAt: -99,
     trapsTriggered: 0, farmHarvests: 0,
+    // v11 survival systems: thirst (integer tick counters), warmth,
+    // bleeding + first aid, sickness, fatigue + sleep, morale, skills,
+    // storage. All of it is simulation state, so it all enters the
+    // gameplay hash below.
+    thirst: THIRST.max, thirstTicks: 0, thirstZeroTicks: 0,
+    warmth: WARMTH.max,
+    bleeding: false, bleedTicks: 0, bandages: INJURY.starterBandages, medicine: 0,
+    sick: false, inFog: false,
+    fatigue: 0, sleeping: false, sleepElapsed: 0, sleepStartFatigue: 0, sleepStartHealth: 0,
+    morale: MORALE.start, moraleCooldowns: { heavy: -99, beacon: -99, lowHp: -99 },
+    skillXp: { woodcutting: 0, fishing: 0, combat: 0 },
+    capsHit: 0, drinksTaken: 0, sleepsTaken: 0,
     attackCooldown: 0, swing: 0, hurtFlash: 0, gatherFlash: 0,
     // Tactical combat (v9): the swing phase machine, the dodge, and the
     // counters the decisive experiment measures. All of it is simulation
@@ -326,6 +350,18 @@ export function gameplayHash(world) {
     // v10 equipment + exertion: the axe and armor tiers, ore, hides,
     // herbs, and the cumulative exertion value.
     parts.push(`E${p.axeTier || 'stone'},${p.armorTier || 'none'},${p.ore},${p.hides},${p.herbs},${p.oreGathered},${p.herbsGathered},${r(p.exertion || 0)},${r(p.lastStrenuousAt || 0)},${p.trapsTriggered || 0},${p.farmHarvests || 0}`);
+    // v11 survival systems: thirst (with its integer tick counters),
+    // warmth, bleeding + bleed ticks, sickness + fog state, fatigue,
+    // morale + its per-source cooldowns, skill XP, bandages/medicine,
+    // sleep progress, cap hits, drinks/sleeps taken. The RNG state
+    // itself is hashed above (R...), not just the seed.
+    parts.push(`V${p.thirst ?? 100},${p.thirstTicks || 0},${p.thirstZeroTicks || 0},${r(p.warmth ?? 100)},${p.bleeding ? 1 : 0},${p.bleedTicks || 0},${p.sick ? 1 : 0},${p.inFog ? 1 : 0},${r(p.fatigue || 0)},${r(p.morale ?? 70)},${r(p.moraleCooldowns?.heavy ?? -99)},${r(p.moraleCooldowns?.beacon ?? -99)},${r(p.moraleCooldowns?.lowHp ?? -99)},${p.skillXp?.woodcutting || 0},${p.skillXp?.fishing || 0},${p.skillXp?.combat || 0},${p.bandages || 0},${p.medicine || 0},${p.sleeping ? 1 : 0},${r(p.sleepElapsed || 0)},${r(p.sleepStartFatigue || 0)},${p.capsHit || 0},${p.drinksTaken || 0},${p.sleepsTaken || 0}`);
+  }
+  // The drink channel and the warehouse inventories are gameplay: a drink
+  // in progress or a stored log changes the hash.
+  if (world.drinking) parts.push(`D${world.drinking.active ? 1 : 0},${r(world.drinking.elapsed)}`);
+  for (const wh of world.warehouses || []) {
+    parts.push(`H${r(wh.x)},${r(wh.y)},${wh.wood},${wh.stone},${wh.berries},${wh.ore},${wh.hides}`);
   }
   // The pond stock and the cast state are gameplay: a fish caught or a cast
   // in progress changes the hash, while ripples and splashes never do.
@@ -537,8 +573,12 @@ function drainHunger(world, dt) {
   // An exposed player drains hunger 1.25x in the Ashstorm; under a shelter
   // roof the drain stays normal.
   const storm = stormActive(world) && !playerShelteredFromStorm(world) ? ASHSTORM.hungerMultiplier : 1;
-  // Frost Ridge cold: hunger drains 1.5x in the mountains.
-  const cold = inCold(player.x, player.y) ? HAZARDS.coldHungerMultiplier : 1;
+  // Frost Ridge cold: hunger drains 1.5x in the mountains — UNLESS warmth
+  // is 0, in which case the cold penalty is REPLACED (never multiplied):
+  // the hunger drain stays normal and freezing costs HP instead (see
+  // stepSurvival). Multiplicative stacking (1.5x cold x freezing) is forbidden.
+  const cold = inCold(player.x, player.y)
+    ? ((player.warmth ?? 100) <= 0 ? 1 : HAZARDS.coldHungerMultiplier) : 1;
   player.hunger = Math.max(0, player.hunger - drain * storm * cold * dt);
   if (player.hunger <= 0) {
     player.health = Math.max(0, player.health - PLAYER.starveDamagePerSecond * dt);
@@ -596,8 +636,14 @@ export function stepWorld(world, dt, input, dayLength) {
 
   // Movement: input.mx/my are -1..1 axes, clamped to the world edge.
   // A dodge in progress owns the movement instead of the keys.
+  // Sleeping (v11): any movement / attack / gather / dodge input wakes
+  // the sleeper; while asleep the keys do nothing.
+  if (player.sleeping && (input.mx !== 0 || input.my !== 0 || input.gather || input.attack || input.dodge)) {
+    wakeSleep(world, 'You wake up.');
+  }
+  const sleeping = player.sleeping === true;
   const dodging = player.dodgeTimer > 0;
-  const moving = !dodging && (input.mx !== 0 || input.my !== 0);
+  const moving = !dodging && !sleeping && (input.mx !== 0 || input.my !== 0);
   player.moving = moving || dodging;
   if (dodging) {
     stepDodge(world, dt);
@@ -635,6 +681,7 @@ export function stepWorld(world, dt, input, dayLength) {
   else if (input.build === 'wall') buildWallAt(world, player.x + player.facing * 46, player.y + 30);
   else if (input.build === 'workbench') buildWorkbenchAt(world, player.x + player.facing * 46, player.y + 30);
   else if (input.build === 'torch') lightTorchAt(world, player.x + player.facing * 40, player.y + 26);
+  else if (input.build === 'warehouse') buildWarehouse(world);
 
   if (input.eat) eatBerries(world);
   if (input.cook) cookMeal(world);
@@ -653,6 +700,14 @@ export function stepWorld(world, dt, input, dayLength) {
   if (input.buildWatchtower) buildWatchtower(world);
   if (input.buildTrap) buildTrap(world);
   if (input.farm) farmAction(world);
+  // v11 one-shots: drink (T), sleep (N), bandage (I), medicine (M),
+  // warehouse deposit (Y) / withdraw (P).
+  if (input.drink) startDrinking(world);
+  if (input.sleep) startSleep(world);
+  if (input.bandage) bandageAction(world);
+  if (input.medicine) medicineAction(world);
+  if (input.deposit) depositAll(world);
+  if (input.withdraw) withdrawAll(world);
   if (input.gather || input.attack) startSwing(world, input);
 
   // Cumulative exertion (v10): recovery only runs while the player is
@@ -700,8 +755,10 @@ export function stepWorld(world, dt, input, dayLength) {
       world.wolves.splice(i, 1);
       player.wolvesSlain += 1;
       // Deterministic hide drops (v10): every slain wolf leaves a hide,
-      // no roll — an Ashfang leaves two.
-      player.hides += hideDropFor(wolf.variant);
+      // no roll — an Ashfang leaves two. v11: hides pass through the
+      // personal cap (50), and slaying an Ashfang raises morale (+10).
+      addResource(world, 'hides', hideDropFor(wolf.variant));
+      if (wolf.variant === 'ashfang') onAshfangSlain(world);
       events |= EVENT_WOLF_SLAIN;
       addFloater(world, wolf.x, wolf.y - 20, '+25', '#ffd166');
       pushLog(world, 'Wolf driven off! (+25)');
@@ -747,6 +804,10 @@ export function stepWorld(world, dt, input, dayLength) {
   stepHazards(world, dt);
   drainHunger(world, dt);
   warmByFire(world, dt);
+  // v11 survival systems (thirst, warmth, sleep, bleeding, sickness):
+  // runs last so every HP change this tick is already visible to the
+  // sleep interrupt and the drink cancel.
+  stepSurvival(world, dt, input);
 
   for (let i = world.particles.length - 1; i >= 0; i -= 1) {
     const p = world.particles[i];
@@ -791,6 +852,18 @@ export function eatBerries(world) {
     player.health = Math.min(PLAYER.maxHealth, player.health + 8);
     addFloater(world, player.x, player.y - 28, '+12 hunger', '#7ddc8a');
     addParticles(world, player.x, player.y, '#7ddc8a', 8, 40);
+    return true;
+  }
+  // Raw fish, the last resort: +20 hunger, but uncooked fish is
+  // contaminated — eating it always makes the player sick (v11: sickness
+  // is event-based, and this is one of its two events). Cook it (K) instead.
+  if (player.fish > 0) {
+    if (player.hunger >= PLAYER.maxHunger && player.health >= PLAYER.maxHealth) return false;
+    player.fish -= 1;
+    player.hunger = Math.min(PLAYER.maxHunger, player.hunger + 20);
+    addFloater(world, player.x, player.y - 28, '+20 hunger', '#5a9bc4');
+    addParticles(world, player.x, player.y, '#5a9bc4', 8, 40);
+    catchSickness(world, 'fish');
     return true;
   }
   pushLog(world, 'No berries — gather them from berry bushes.');

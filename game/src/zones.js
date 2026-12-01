@@ -10,12 +10,44 @@
 // in their exact order — never move for the same seed. The first ore
 // deposit is guaranteed inside the 600-1000px annulus around the starting
 // camp; the pond (the first fishing spot) already sits at ~887px.
-import { WORLD_HEIGHT, WORLD_WIDTH, ZONES } from './config.js';
+import { FISHING, WORLD_HEIGHT, WORLD_WIDTH, ZONES } from './config.js';
 import { deriveStream, randomInt } from './random.js';
 
 export const ZONE_EMBERWOOD = 'emberwood';
 export const ZONE_MIRE = 'mire';
 export const ZONE_RIDGE = 'ridge';
+
+/**
+ * Distance from a point to the pond's elliptical shoreline, measured along
+ * the radial line from the pond centre. The pond is an ellipse (rx = the
+ * drawn radius, ry = 0.62 of it), not a circle: a point 48px from the
+ * circle can be 86px from the ellipse on a diagonal, so the shoreline test
+ * must use the real ellipse geometry. (Moved here from fishing.js in v11:
+ * drinking at the shore needs the same test, and fishing.js must not be
+ * imported by the survival module — the cast-time skill bonus lives there.)
+ */
+export function distanceToShore(world, x, y) {
+  const pond = world.pond;
+  const dx = x - pond.x;
+  const dy = y - pond.y;
+  const rx = pond.radius;
+  const ry = pond.ry;
+  const len = Math.hypot(dx, dy);
+  if (len === 0) return Math.min(rx, ry);
+  // Normalised radius: 1.0 exactly on the ellipse. The ellipse radius in
+  // this direction is r(theta); the point sits at q * r(theta), so the
+  // radial distance to the shoreline is |q - 1| * r(theta).
+  const q = Math.sqrt((dx / rx) * (dx / rx) + (dy / ry) * (dy / ry));
+  const cos = dx / len;
+  const sin = dy / len;
+  const rTheta = (rx * ry) / Math.sqrt((ry * cos) * (ry * cos) + (rx * sin) * (rx * sin));
+  return Math.abs(q - 1) * rTheta;
+}
+
+/** True when the point stands within FISHING.shoreRange of the shoreline. */
+export function isNearShore(world, x, y) {
+  return distanceToShore(world, x, y) <= FISHING.shoreRange;
+}
 
 /** The zone a point stands in: ridge south, mire north-east, forest else. */
 export function zoneAt(x, y) {

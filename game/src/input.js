@@ -32,6 +32,14 @@ export function createInput(canvas) {
     buildWatchtowerRequest: false,
     buildTrapRequest: false,
     farmRequest: false,
+    // v11: thirst / sleep / first aid / warehouse.
+    drinkRequest: false,
+    sleepRequest: false,
+    bandageRequest: false,
+    medicineRequest: false,
+    buildWarehouseRequest: false,
+    depositRequest: false,
+    withdrawRequest: false,
     restartRequest: false,
     startRequest: false,
     craftRequest: false,
@@ -69,6 +77,13 @@ export function createInput(canvas) {
     else if (key === '9') input.buildWatchtowerRequest = true;
     else if (key === '0') input.buildTrapRequest = true;
     else if (key === 'u') input.farmRequest = true;
+    else if (key === 't') input.drinkRequest = true;
+    else if (key === 'n') input.sleepRequest = true;
+    else if (key === 'i') input.bandageRequest = true;
+    else if (key === 'm') input.medicineRequest = true;
+    else if (key === 'l') input.buildWarehouseRequest = true;
+    else if (key === 'y') input.depositRequest = true;
+    else if (key === 'p') input.withdrawRequest = true;
     else if (key === 'r') input.restartRequest = true;
     else if (key === 'Enter') input.startRequest = true;
   });
@@ -121,7 +136,9 @@ export function pollWorldInput(input, camera, world) {
     mx, my,
     gather: gatherHeld(input),
     attack: input.mouseDown || input.clicked,
-    build: input.buildRequest,
+    // v11: the L key builds a warehouse through the same build dispatch
+    // as the number keys (build: 'warehouse').
+    build: input.buildWarehouseRequest ? 'warehouse' : input.buildRequest,
     eat: input.eatRequest,
     cook: input.cookRequest,
     eatMeal: input.eatMealRequest,
@@ -141,6 +158,14 @@ export function pollWorldInput(input, camera, world) {
     buildWatchtower: input.buildWatchtowerRequest,
     buildTrap: input.buildTrapRequest,
     farm: input.farmRequest,
+    // v11: T drink, N sleep, I bandage, M medicine, Y deposit, P withdraw.
+    // (L builds a warehouse via the build dispatch above.)
+    drink: input.drinkRequest,
+    sleep: input.sleepRequest,
+    bandage: input.bandageRequest,
+    medicine: input.medicineRequest,
+    deposit: input.depositRequest,
+    withdraw: input.withdrawRequest,
     aimX, aimY,
   };
   return gathered;
@@ -168,6 +193,13 @@ export function consumeOneShots(input) {
   input.buildWatchtowerRequest = false;
   input.buildTrapRequest = false;
   input.farmRequest = false;
+  input.drinkRequest = false;
+  input.sleepRequest = false;
+  input.bandageRequest = false;
+  input.medicineRequest = false;
+  input.buildWarehouseRequest = false;
+  input.depositRequest = false;
+  input.withdrawRequest = false;
   input.clicked = false;
 }
 

@@ -152,15 +152,20 @@ scenario('3. fuel out mid-night, no wood', () => {
   let bites = 0;
   let lastHp = p.health;
   // Fight pilot: walk at the nearest wolf and swing; eat when hungry.
+  // v11: use the starter bandage the moment it bleeds — a real player
+  // would, and the unbandaged bleed (~20 HP over the night) is what
+  // kills this scenario in v11 (it passed in v10, where there was no
+  // bleeding). The bandage is the scenario's own starting gear.
   const pilot = (w) => {
     const pl = w.player;
     let best = null; let bd = Infinity;
     for (const wolf of w.wolves) { const d = dist(wolf, pl); if (d < bd) { bd = d; best = wolf; } }
     if (pl.health < lastHp) { bites += 1; lastHp = pl.health; }
-    if (!best) return { mx: 0, my: 0, gather: false, attack: false, build: null, eat: pl.hunger < 50, cook: false, eatMeal: pl.meals > 0 && pl.hunger < 40, refuel: false, aimX: pl.x, aimY: pl.y };
+    const useBandage = pl.bleeding && (pl.bandages || 0) > 0;
+    if (!best) return { mx: 0, my: 0, gather: false, attack: false, build: null, eat: pl.hunger < 50, cook: false, eatMeal: pl.meals > 0 && pl.hunger < 40, refuel: false, aimX: pl.x, aimY: pl.y, bandage: useBandage };
     const dx = best.x - pl.x; const dy = best.y - pl.y;
     const len = Math.hypot(dx, dy) || 1;
-    return { mx: dx / len, my: dy / len, gather: false, attack: bd < 110, build: null, eat: pl.hunger < 50, cook: false, eatMeal: pl.meals > 0 && pl.hunger < 40, refuel: false, aimX: best.x, aimY: best.y };
+    return { mx: dx / len, my: dy / len, gather: false, attack: bd < 110, build: null, eat: pl.hunger < 50, cook: false, eatMeal: pl.meals > 0 && pl.hunger < 40, refuel: false, aimX: best.x, aimY: best.y, bandage: useBandage };
   };
   let threw = null;
   try {

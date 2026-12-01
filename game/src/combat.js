@@ -10,11 +10,12 @@
 // winds up at 140px — beyond the axe's reach — and its strike direction
 // is committed when the windup begins, so standing still and spamming
 // takes every strike while dodging sideways takes none.
-import { COMBAT, DODGE, GATHER, PLAYER, WORLD_HEIGHT, WORLD_WIDTH, ZONES } from './config.js';
+import { COMBAT, DODGE, GATHER, PLAYER, SLEEP, WORLD_HEIGHT, WORLD_WIDTH, ZONES } from './config.js';
 import { wallBetween } from './build.js';
 import { axeDamage, counterDamage, gatherSpeed } from './equipment.js';
 import { addDodgeExertion, addSwingExertion, recoveryMultiplier } from './exertion.js';
 import { isHittable } from './enemies.js';
+import { addActionFatigue, addResource, awardCombatXp, awardWoodcuttingXp, combatRecoveryMultiplier, woodcuttingGatherBonus } from './survival.js';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(ax - bx, ay - by);
@@ -117,13 +118,23 @@ export function startDodge(world, input) {
   p.hunger = Math.max(0, p.hunger - DODGE.hungerCost);
   p.dodgeHungerSpent += DODGE.hungerCost;
   p.dodges += 1;
-  // Exertion (v10): a dodge costs 6.
+  // Exertion (v10): a dodge costs 6. Fatigue (v11): a dodge costs 0.5.
   addDodgeExertion(world);
+  addActionFatigue(world, SLEEP.dodgeFatigue);
   if (world.fishing && world.fishing.active) {
     world.fishing.active = false;
     world.fishing.elapsed = 0;
     if (world.log) {
       world.log.unshift('Your cast was interrupted — no fish.');
+      if (world.log.length > 4) world.log.length = 4;
+    }
+  }
+  // v11: a real dodge also interrupts a drink in progress.
+  if (world.drinking && world.drinking.active) {
+    world.drinking.active = false;
+    world.drinking.elapsed = 0;
+    if (world.log) {
+      world.log.unshift('Your drink was interrupted — no water.');
       if (world.log.length > 4) world.log.length = 4;
     }
   }
@@ -177,7 +188,13 @@ export function startSwing(world, input) {
   const aim = aimAngle(world, input);
   const target = swingTarget(world, aim);
   if (target) {
-    p.attackCooldown = PLAYER.attackCooldown;
+    // A combat swing: the cycle is the windup (0.10s) plus the recovery
+    // phase (0.28s), and the Combat skill shortens the recovery (v11:
+    // level 5 is 0.28 x 0.75 = 0.21s, so the cycle is 0.38s -> 0.31s).
+    // The damage itself is the axe's — the skill never adds damage, so
+    // a wolf is never one-shot by a steel axe. The recovery phase timer
+    // is set the same way in resolveSwing, so the two gates agree.
+    p.attackCooldown = COMBAT.windupSeconds + COMBAT.recoverySeconds * combatRecoveryMultiplier(world);
     p.attackBuffer = 0;
     p.attackPhase = 'windup';
     p.attackTimer = COMBAT.windupSeconds;
@@ -185,14 +202,19 @@ export function startSwing(world, input) {
     p.attackTarget = target;
     p.attackHitDone = false;
     addSwingExertion(world, true);
+    // v11: a combat swing is strenuous — fatigue +0.2.
+    addActionFatigue(world, SLEEP.swingFatigue);
     return;
   }
-  // A gather swing: the cooldown is divided by the axe's gathering speed.
-  p.attackCooldown = PLAYER.attackCooldown / gatherSpeed(world);
+  // A gather swing: the cooldown is divided by the axe's gathering speed
+  // (v10 equipment) and the Woodcutting skill bonus (v11).
+  p.attackCooldown = PLAYER.attackCooldown / (gatherSpeed(world) * woodcuttingGatherBonus(world));
   p.attackBuffer = 0;
   p.attackPhase = 'idle';
   p.swing = 0.22;
   addSwingExertion(world, false);
+  // v11: a gather swing is strenuous — fatigue +0.1.
+  addActionFatigue(world, SLEEP.gatherFatigue);
   gatherHit(world, input);
 }
 
@@ -228,12 +250,18 @@ export function stepAttack(world, dt, input) {
  * mid-windup makes the swing whiff. A hit on a wolf in its recovery
  * window deals the counterattack bonus (1.5x the axe's damage). One hit
  * per swing, ever. The recovery after the hit is multiplied by the
- * exertion penalty (1.2x when Tired) — the only exertion penalty there is.
+ * exertion penalty (1.2x when Tired) — the only exertion penalty there is
+ * — and by the Combat skill's recovery bonus (v11).
  */
 function resolveSwing(world) {
   const p = world.player;
   p.attackPhase = 'recover';
-  p.attackTimer = COMBAT.recoverySeconds * recoveryMultiplier(world);
+  // The recovery after the hit is multiplied by the exertion penalty
+  // (1.2x when Tired) — the only exertion penalty there is — and by the
+  // Combat skill's recovery bonus (v11: 0.28s x (1 - 5%/level), 0.21s at
+  // level 5). The attack cooldown set in startSwing is the same cycle,
+  // so the two gates agree.
+  p.attackTimer = COMBAT.recoverySeconds * recoveryMultiplier(world) * combatRecoveryMultiplier(world);
   p.attackHitDone = true;
   const target = p.attackTarget;
   p.attackTarget = null;
@@ -243,9 +271,15 @@ function resolveSwing(world) {
   if (!inWolves && !isBoss) return;
   if (!wolfInSwingArc(world, target, p.attackDir)) return;
   const counter = target.state === 'recovery';
+  // Damage is the axe's, times the 1.5x counter — the Combat skill adds
+  // swing-recovery speed, never damage (see combatRecoveryMultiplier).
   const damage = counter ? counterDamage(world) : axeDamage(world);
   target.health -= damage;
   target.flash = 0.2;
+  // v11: a damaging hit is a completed meaningful action — +1 Combat XP.
+  // (A whiffed swing, or a swing at a target that died mid-windup, earns
+  // nothing: XP is never paid for empty swings.)
+  awardCombatXp(world);
   const d = Math.hypot(target.x - p.x, target.y - p.y) || 1;
   target.x += (target.x - p.x) / d * 26;
   target.y += (target.y - p.y) / d * 26;
@@ -295,9 +329,13 @@ function gatherHit(world, input) {
   const detail = world.visualDetail === undefined ? 1 : world.visualDetail;
   const random = world.rngVisual || Math.random;
   if (best.kind === 'tree') {
-    player.wood += GATHER.treeWood;
-    player.woodGathered += GATHER.treeWood;
-    world.floaters.push({ x: best.x, y: best.y - 30, text: `+${GATHER.treeWood} wood`, colour: '#ffd166', life: 1.1 });
+    // v11: the yield passes through the personal cap (99) and earns
+    // Woodcutting XP only for what actually entered the inventory.
+    const added = addResource(world, 'wood', GATHER.treeWood, 'woodGathered');
+    if (added > 0) {
+      awardWoodcuttingXp(world);
+      world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} wood`, colour: '#ffd166', life: 1.1 });
+    }
     for (let i = 0; i < Math.round(8 * detail); i += 1) {
       const angle = random() * Math.PI * 2;
       const power = (0.3 + random() * 0.7) * 70;
@@ -307,9 +345,11 @@ function gatherHit(world, input) {
       });
     }
   } else if (best.kind === 'rock') {
-    player.stone += GATHER.rockStone;
-    player.stoneGathered += GATHER.rockStone;
-    world.floaters.push({ x: best.x, y: best.y - 30, text: `+${GATHER.rockStone} stone`, colour: '#cfd8dc', life: 1.1 });
+    const added = addResource(world, 'stone', GATHER.rockStone, 'stoneGathered');
+    if (added > 0) {
+      awardWoodcuttingXp(world);
+      world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} stone`, colour: '#cfd8dc', life: 1.1 });
+    }
     for (let i = 0; i < Math.round(8 * detail); i += 1) {
       const angle = random() * Math.PI * 2;
       const power = (0.3 + random() * 0.7) * 70;
@@ -320,10 +360,12 @@ function gatherHit(world, input) {
     }
   } else if (best.kind === 'ore') {
     // Ore: mined with any axe (no circular dependency — the stone axe
-    // works). 2 ore per hit, 3 hits per deposit.
-    player.ore += ZONES.orePerHit;
-    player.oreGathered += ZONES.orePerHit;
-    world.floaters.push({ x: best.x, y: best.y - 30, text: `+${ZONES.orePerHit} ore`, colour: '#d8b25a', life: 1.1 });
+    // works). 2 ore per hit, 3 hits per deposit. Capped at 50.
+    const added = addResource(world, 'ore', ZONES.orePerHit, 'oreGathered');
+    if (added > 0) {
+      awardWoodcuttingXp(world);
+      world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} ore`, colour: '#d8b25a', life: 1.1 });
+    }
     for (let i = 0; i < Math.round(8 * detail); i += 1) {
       const angle = random() * Math.PI * 2;
       const power = (0.3 + random() * 0.7) * 70;
@@ -333,10 +375,12 @@ function gatherHit(world, input) {
       });
     }
   } else if (best.kind === 'herb') {
-    // Herbs: a Mire food, gathered like berries.
-    player.herbs += ZONES.herbPerHit;
-    player.herbsGathered += ZONES.herbPerHit;
-    world.floaters.push({ x: best.x, y: best.y - 30, text: `+${ZONES.herbPerHit} herbs`, colour: '#7ddc8a', life: 1.1 });
+    // Herbs: a Mire food, gathered like berries. Uncapped.
+    const added = addResource(world, 'herbs', ZONES.herbPerHit, 'herbsGathered');
+    if (added > 0) {
+      awardWoodcuttingXp(world);
+      world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} herbs`, colour: '#7ddc8a', life: 1.1 });
+    }
     for (let i = 0; i < Math.round(8 * detail); i += 1) {
       const angle = random() * Math.PI * 2;
       const power = (0.3 + random() * 0.7) * 70;
@@ -346,9 +390,11 @@ function gatherHit(world, input) {
       });
     }
   } else {
-    player.berries += GATHER.bushBerries;
-    player.berriesGathered += GATHER.bushBerries;
-    world.floaters.push({ x: best.x, y: best.y - 30, text: `+${GATHER.bushBerries} berries`, colour: '#ff7b9c', life: 1.1 });
+    const added = addResource(world, 'berries', GATHER.bushBerries, 'berriesGathered');
+    if (added > 0) {
+      awardWoodcuttingXp(world);
+      world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} berries`, colour: '#ff7b9c', life: 1.1 });
+    }
     for (let i = 0; i < Math.round(8 * detail); i += 1) {
       const angle = random() * Math.PI * 2;
       const power = (0.3 + random() * 0.7) * 70;

@@ -16,7 +16,8 @@ import { STEP, PLAYER, ASHFANG, WOLF, FISHING, COOK, BEACON, DAY_LENGTH_SECONDS,
 import { createWorld, resetWorld, stepWorld, gameplayHash } from '../game/src/world.js';
 import { buildWallAt, reinforceWallAt, buildWorkbenchAt } from '../game/src/build.js';
 import { buildBeacon, activateBeacon, signalComplete } from '../game/src/beacon.js';
-import { craftFishingRod, startFishing, stepFishing, isNearShore, distanceToShore } from '../game/src/fishing.js';
+import { craftFishingRod, startFishing, stepFishing } from '../game/src/fishing.js';
+import { isNearShore, distanceToShore } from '../game/src/zones.js';
 import { cookFishMeal, eatMeal } from '../game/src/cooking.js';
 import { fitFontSize } from '../game/src/render.js';
 
