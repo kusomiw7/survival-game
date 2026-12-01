@@ -1,6 +1,7 @@
 // The world of Emberwild: seeded terrain, resource nodes, the day-night clock,
 // and the one step function that advances everything a fixed tick at a time.
 import { ASHSTORM, BEACON, BOSS_NIGHT, CRAFT, FISHING, GATHER, HAZARDS, INJURY, MORALE, NIGHT_END, NIGHT_START, PLAYER, REPAIR, SHELTER, STEP, THIRST, WARMTH, WORLD_HEIGHT, WORLD_SEED_DEFAULT, WORLD_WIDTH } from './config.js';
+import { C } from './palette.js';
 import { deriveStream, makeSeededRandom, randomInt, shuffleList } from './random.js';
 import { spawnCycleForNight, spawnWolfPack, stepProjectiles, stepWolf } from './enemies.js';
 import { buildCampfireAt, buildShelter, buildWallAt, buildWorkbenchAt, isFireLit, isFireSheltered, lightTorchAt, refuelCampfire, reinforceWall, wallBetween } from './build.js';
@@ -413,7 +414,7 @@ export function pushLog(world, text) {
 }
 
 export function addFloater(world, x, y, text, colour) {
-  world.floaters.push({ x, y, text, colour: colour || '#fff7d6', life: 1.1 });
+  world.floaters.push({ x, y, text, colour: colour || C.CREAM, life: 1.1 });
 }
 
 export function addParticles(world, x, y, colour, count, speed) {
@@ -616,7 +617,7 @@ function burnFires(world, dt) {
       world.particles.push({
         x: fire.x + (world.rngVisual() - 0.5) * 14, y: fire.y - 6,
         vx: (world.rngVisual() - 0.5) * 12, vy: -28 - world.rngVisual() * 22,
-        life: 0.6 + world.rngVisual() * 0.4, maxLife: 1, colour: '#ffb347', size: 2 + world.rngVisual() * 3,
+        life: 0.6 + world.rngVisual() * 0.4, maxLife: 1, colour: C.GOLD, size: 2 + world.rngVisual() * 3,
       });
     }
   }
@@ -909,7 +910,7 @@ export function stepWorld(world, dt, input, dayLength) {
       addResource(world, 'hides', hideDropFor(wolf.variant));
       if (wolf.variant === 'ashfang') onAshfangSlain(world);
       events |= EVENT_WOLF_SLAIN;
-      addFloater(world, wolf.x, wolf.y - 20, '+25', '#ffd166');
+      addFloater(world, wolf.x, wolf.y - 20, '+25', C.GOLD);
       pushLog(world, 'Wolf driven off! (+25)');
     } else if (result === 'fled') {
       // Dawn broke and the wolf ran for the trees: no score, no fanfare.
@@ -924,7 +925,7 @@ export function stepWorld(world, dt, input, dayLength) {
     const bossResult = stepBoss(world, dt);
     if (bossResult === 'slain') {
       events |= EVENT_WOLF_SLAIN;
-      addFloater(world, player.x, player.y - 40, 'ASHLORD SLAIN!', '#ff7a1a');
+      addFloater(world, player.x, player.y - 40, 'ASHLORD SLAIN!', C.EMBER);
     }
   }
   // Spitter projectiles: fixed-tick flight, wall collision, player hits.
@@ -998,8 +999,8 @@ export function eatBerries(world) {
     player.berries -= 1;
     player.hunger = Math.min(PLAYER.maxHunger, player.hunger + 34);
     player.health = Math.min(PLAYER.maxHealth, player.health + 6);
-    addFloater(world, player.x, player.y - 28, '+34 hunger', '#9dff8a');
-    addParticles(world, player.x, player.y, '#9dff8a', 8, 40);
+    addFloater(world, player.x, player.y - 28, '+34 hunger', C.OLIVE);
+    addParticles(world, player.x, player.y, C.OLIVE, 8, 40);
     return true;
   }
   if (player.herbs > 0) {
@@ -1007,8 +1008,8 @@ export function eatBerries(world) {
     player.herbs -= 1;
     player.hunger = Math.min(PLAYER.maxHunger, player.hunger + 12);
     player.health = Math.min(PLAYER.maxHealth, player.health + 8);
-    addFloater(world, player.x, player.y - 28, '+12 hunger', '#7ddc8a');
-    addParticles(world, player.x, player.y, '#7ddc8a', 8, 40);
+    addFloater(world, player.x, player.y - 28, '+12 hunger', C.OLIVE);
+    addParticles(world, player.x, player.y, C.OLIVE, 8, 40);
     return true;
   }
   // Raw fish, the last resort: +20 hunger, but uncooked fish is
@@ -1018,8 +1019,8 @@ export function eatBerries(world) {
     if (player.hunger >= PLAYER.maxHunger && player.health >= PLAYER.maxHealth) return false;
     player.fish -= 1;
     player.hunger = Math.min(PLAYER.maxHunger, player.hunger + 20);
-    addFloater(world, player.x, player.y - 28, '+20 hunger', '#5a9bc4');
-    addParticles(world, player.x, player.y, '#5a9bc4', 8, 40);
+    addFloater(world, player.x, player.y - 28, '+20 hunger', C.STEEL_BLUE);
+    addParticles(world, player.x, player.y, C.STEEL_BLUE, 8, 40);
     catchSickness(world, 'fish');
     return true;
   }

@@ -2,6 +2,7 @@
 // the portable answer to a wolf bite — raw berries barely help, a cooked meal
 // puts back real health and hunger, but it costs berries and a fire to stand by.
 import { COOK, FISHING, PLAYER } from './config.js';
+import { C } from './palette.js';
 import { isFireLit } from './build.js';
 import { onMealEaten } from './survival.js';
 
@@ -11,7 +12,7 @@ function note(world, text) {
 }
 
 function floater(world, x, y, text, colour) {
-  world.floaters.push({ x, y, text, colour: colour || '#fff7d6', life: 1.1 });
+  world.floaters.push({ x, y, text, colour: colour || C.CREAM, life: 1.1 });
 }
 
 function mealParticles(world, x, y) {
@@ -22,7 +23,7 @@ function mealParticles(world, x, y) {
     const power = (0.3 + random() * 0.7) * 60;
     world.particles.push({
       x, y, vx: Math.cos(angle) * power, vy: Math.sin(angle) * power,
-      life: 0.5 + random() * 0.4, maxLife: 0.9, colour: '#ffb347', size: 2 + random() * 3,
+      life: 0.5 + random() * 0.4, maxLife: 0.9, colour: C.GOLD, size: 2 + random() * 3,
     });
   }
 }
@@ -58,7 +59,7 @@ export function cookMeal(world) {
   }
   player.meals += 1;
   player.mealsCooked += 1;
-  floater(world, player.x, player.y - 28, '+1 Cooked Meal', '#ffb347');
+  floater(world, player.x, player.y - 28, '+1 Cooked Meal', C.GOLD);
   mealParticles(world, player.x, player.y);
   note(world, `Cooked meal ready — eat it with G (+${COOK.mealHunger} food, +${COOK.mealHealth} HP).`);
   return true;
@@ -87,7 +88,7 @@ export function cookFishMeal(world) {
   player.wood -= FISHING.fishWoodCost;
   player.meals += 1;
   player.mealsCooked += 1;
-  floater(world, player.x, player.y - 28, '+1 Cooked Meal', '#ffb347');
+  floater(world, player.x, player.y - 28, '+1 Cooked Meal', C.GOLD);
   mealParticles(world, player.x, player.y);
   note(world, `Fish meal ready — eat it with G (+${COOK.mealHunger} food, +${COOK.mealHealth} HP).`);
   return true;
@@ -106,7 +107,7 @@ export function eatMeal(world) {
   player.health = Math.min(PLAYER.maxHealth, player.health + COOK.mealHealth);
   // v11: eating a cooked meal raises morale (+5).
   onMealEaten(world);
-  floater(world, player.x, player.y - 28, `+${COOK.mealHunger} food +${COOK.mealHealth} HP`, '#9dff8a');
+  floater(world, player.x, player.y - 28, `+${COOK.mealHunger} food +${COOK.mealHealth} HP`, C.OLIVE);
   mealParticles(world, player.x, player.y);
   return true;
 }

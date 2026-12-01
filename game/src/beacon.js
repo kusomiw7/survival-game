@@ -8,6 +8,7 @@
 // each tick and checks signalComplete at dawn.
 // This module imports config only: no cycle back into world.js.
 import { ASHFANG, BEACON, NIGHT_END, NIGHT_START, REPAIR, SIEGE } from './config.js';
+import { C } from './palette.js';
 import { onBeaconDamage, onBeaconLit } from './survival.js';
 
 function note(world, text) {
@@ -246,7 +247,7 @@ export function chewBeaconBy(world, wolf, beacon) {
       world.particles.push({
         x: beacon.x + (random() - 0.5) * 20, y: beacon.y + (random() - 0.5) * 16,
         vx: (random() - 0.5) * 90, vy: (random() - 0.5) * 90,
-        life: 0.4, maxLife: 0.4, colour: '#ffd166', size: 3,
+        life: 0.4, maxLife: 0.4, colour: C.GOLD, size: 3,
       });
     }
   }

@@ -11,6 +11,7 @@
 // is committed when the windup begins, so standing still and spamming
 // takes every strike while dodging sideways takes none.
 import { COMBAT, DODGE, GATHER, PLAYER, SLEEP, WORLD_HEIGHT, WORLD_WIDTH, ZONES } from './config.js';
+import { C } from './palette.js';
 import { wallBetween } from './build.js';
 import { axeDamage, counterDamage, gatherSpeed } from './equipment.js';
 import { addDodgeExertion, addSwingExertion, recoveryMultiplier } from './exertion.js';
@@ -301,7 +302,7 @@ function resolveSwing(world) {
       world.particles.push({
         x: target.x, y: target.y,
         vx: Math.cos(angle) * power, vy: Math.sin(angle) * power,
-        life: 0.5 + random() * 0.4, maxLife: 0.9, colour: '#ff6b6b', size: 2 + random() * 3,
+        life: 0.5 + random() * 0.4, maxLife: 0.9, colour: C.EMBER, size: 2 + random() * 3,
       });
     }
   }
@@ -352,28 +353,28 @@ function gatherHit(world, input) {
     const added = addResource(world, 'wood', GATHER.treeWood, 'woodGathered');
     if (added > 0) {
       awardWoodcuttingXp(world);
-      world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} wood`, colour: '#ffd166', life: 1.1 });
+      world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} wood`, colour: C.GOLD, life: 1.1 });
     }
     for (let i = 0; i < Math.round(8 * detail); i += 1) {
       const angle = random() * Math.PI * 2;
       const power = (0.3 + random() * 0.7) * 70;
       world.particles.push({
         x: best.x, y: best.y, vx: Math.cos(angle) * power, vy: Math.sin(angle) * power,
-        life: 0.5 + random() * 0.4, maxLife: 0.9, colour: '#8a5a2b', size: 2 + random() * 3,
+        life: 0.5 + random() * 0.4, maxLife: 0.9, colour: C.TIMBER, size: 2 + random() * 3,
       });
     }
   } else if (best.kind === 'rock') {
     const added = addResource(world, 'stone', GATHER.rockStone, 'stoneGathered');
     if (added > 0) {
       awardWoodcuttingXp(world);
-      world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} stone`, colour: '#cfd8dc', life: 1.1 });
+      world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} stone`, colour: C.GREY, life: 1.1 });
     }
     for (let i = 0; i < Math.round(8 * detail); i += 1) {
       const angle = random() * Math.PI * 2;
       const power = (0.3 + random() * 0.7) * 70;
       world.particles.push({
         x: best.x, y: best.y, vx: Math.cos(angle) * power, vy: Math.sin(angle) * power,
-        life: 0.5 + random() * 0.4, maxLife: 0.9, colour: '#9aa5ad', size: 2 + random() * 3,
+        life: 0.5 + random() * 0.4, maxLife: 0.9, colour: C.GREY, size: 2 + random() * 3,
       });
     }
   } else if (best.kind === 'ore') {
@@ -382,14 +383,14 @@ function gatherHit(world, input) {
     const added = addResource(world, 'ore', ZONES.orePerHit, 'oreGathered');
     if (added > 0) {
       awardWoodcuttingXp(world);
-      world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} ore`, colour: '#d8b25a', life: 1.1 });
+      world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} ore`, colour: C.GOLD, life: 1.1 });
     }
     for (let i = 0; i < Math.round(8 * detail); i += 1) {
       const angle = random() * Math.PI * 2;
       const power = (0.3 + random() * 0.7) * 70;
       world.particles.push({
         x: best.x, y: best.y, vx: Math.cos(angle) * power, vy: Math.sin(angle) * power,
-        life: 0.5 + random() * 0.4, maxLife: 0.9, colour: '#d8b25a', size: 2 + random() * 3,
+        life: 0.5 + random() * 0.4, maxLife: 0.9, colour: C.GOLD, size: 2 + random() * 3,
       });
     }
   } else if (best.kind === 'herb') {
@@ -397,28 +398,28 @@ function gatherHit(world, input) {
     const added = addResource(world, 'herbs', ZONES.herbPerHit, 'herbsGathered');
     if (added > 0) {
       awardWoodcuttingXp(world);
-      world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} herbs`, colour: '#7ddc8a', life: 1.1 });
+      world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} herbs`, colour: C.OLIVE, life: 1.1 });
     }
     for (let i = 0; i < Math.round(8 * detail); i += 1) {
       const angle = random() * Math.PI * 2;
       const power = (0.3 + random() * 0.7) * 70;
       world.particles.push({
         x: best.x, y: best.y, vx: Math.cos(angle) * power, vy: Math.sin(angle) * power,
-        life: 0.5 + random() * 0.4, maxLife: 0.9, colour: '#7ddc8a', size: 2 + random() * 3,
+        life: 0.5 + random() * 0.4, maxLife: 0.9, colour: C.OLIVE, size: 2 + random() * 3,
       });
     }
   } else {
     const added = addResource(world, 'berries', GATHER.bushBerries, 'berriesGathered');
     if (added > 0) {
       awardWoodcuttingXp(world);
-      world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} berries`, colour: '#ff7b9c', life: 1.1 });
+      world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} berries`, colour: C.EMBER, life: 1.1 });
     }
     for (let i = 0; i < Math.round(8 * detail); i += 1) {
       const angle = random() * Math.PI * 2;
       const power = (0.3 + random() * 0.7) * 70;
       world.particles.push({
         x: best.x, y: best.y, vx: Math.cos(angle) * power, vy: Math.sin(angle) * power,
-        life: 0.5 + random() * 0.4, maxLife: 0.9, colour: '#ff7b9c', size: 2 + random() * 3,
+        life: 0.5 + random() * 0.4, maxLife: 0.9, colour: C.EMBER, size: 2 + random() * 3,
       });
     }
   }

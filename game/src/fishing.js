@@ -15,6 +15,7 @@
 // completed catch awards 3 Fishing XP. The shoreline geometry lives in
 // zones.js (drinking needs the same test).
 import { FISHING } from './config.js';
+import { C } from './palette.js';
 import { skillLevelFor } from './config.js';
 import { isNearShore } from './zones.js';
 import { awardFishingXp } from './survival.js';
@@ -108,7 +109,7 @@ export function stepFishing(world, dt, input) {
       awardFishingXp(world);
       // v12: the catch plip.
       if (world.sound) world.sound.play('pickup', world.time);
-      world.floaters.push({ x: player.x, y: player.y - 28, text: '+1 Fish', colour: '#5a9bc4', life: 1.1 });
+      world.floaters.push({ x: player.x, y: player.y - 28, text: '+1 Fish', colour: C.STEEL_BLUE, life: 1.1 });
       // Ripples are visual only: the visual stream supplies every draw, so
       // the splash can never steer the simulation or the gameplay hash.
       const detail = world.visualDetail === undefined ? 1 : world.visualDetail;
@@ -118,7 +119,7 @@ export function stepFishing(world, dt, input) {
         const power = (0.3 + random() * 0.7) * 50;
         world.particles.push({
           x: player.x, y: player.y, vx: Math.cos(angle) * power, vy: Math.sin(angle) * power,
-          life: 0.5 + random() * 0.4, maxLife: 0.9, colour: '#5a9bc4', size: 2 + random() * 3,
+          life: 0.5 + random() * 0.4, maxLife: 0.9, colour: C.STEEL_BLUE, size: 2 + random() * 3,
         });
       }
       note(world, 'Caught a fish! Cook it at a lit campfire (K).');

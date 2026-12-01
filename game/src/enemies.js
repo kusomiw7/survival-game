@@ -11,6 +11,7 @@
 // population budget — the nightly pack never grows, it gets worse. The
 // spawn queue (built per night in world.js) decides the mix.
 import { ASHFANG, BEACON, BURROWER, COMBAT, CRAFT, ELITE, PLAYER, SIEGE, SPITTER, WOLF } from './config.js';
+import { C } from './palette.js';
 import { isFireLit, isTorchLit, wallBetween } from './build.js';
 import { beaconTarget, chewBeaconBy } from './beacon.js';
 import { damagePlayer } from './equipment.js';
@@ -238,7 +239,7 @@ export function stepWolf(world, wolf, dt) {
         for (let i = 0; i < Math.round(10 * detail); i += 1) {
           world.particles.push({
             x: player.x, y: player.y, vx: (world.rngVisual() - 0.5) * 160, vy: (world.rngVisual() - 0.5) * 160,
-            life: 0.5, maxLife: 0.5, colour: '#ff6b6b', size: 3,
+            life: 0.5, maxLife: 0.5, colour: C.EMBER, size: 3,
           });
         }
       }
@@ -531,7 +532,7 @@ function chewWall(world, wolf, wall) {
       world.particles.push({
         x: wall.x + (world.rngVisual() - 0.5) * 20, y: wall.y + (world.rngVisual() - 0.5) * 16,
         vx: (world.rngVisual() - 0.5) * 90, vy: (world.rngVisual() - 0.5) * 90,
-        life: 0.4, maxLife: 0.4, colour: '#a9743c', size: 3,
+        life: 0.4, maxLife: 0.4, colour: C.TIMBER, size: 3,
       });
     }
   }

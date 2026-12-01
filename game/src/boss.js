@@ -19,6 +19,7 @@
 // check, so a boss killed on the tick the player dies still counts as
 // defeated — but the run is still a loss.
 import { ASHLORD, BEACON, CRAFT } from './config.js';
+import { C } from './palette.js';
 import { chewBeaconBy } from './beacon.js';
 import { damagePlayer } from './equipment.js';
 
@@ -72,7 +73,7 @@ function chewWall(world, boss, wall) {
       world.particles.push({
         x: wall.x + (world.rngVisual() - 0.5) * 20, y: wall.y + (world.rngVisual() - 0.5) * 16,
         vx: (world.rngVisual() - 0.5) * 90, vy: (world.rngVisual() - 0.5) * 90,
-        life: 0.4, maxLife: 0.4, colour: '#a9743c', size: 3,
+        life: 0.4, maxLife: 0.4, colour: C.TIMBER, size: 3,
       });
     }
   }
@@ -238,7 +239,7 @@ export function stepBoss(world, dt) {
               x: boss.slamX + Math.cos(angle) * ASHLORD.slamRadius,
               y: boss.slamY + Math.sin(angle) * ASHLORD.slamRadius,
               vx: Math.cos(angle) * 60, vy: Math.sin(angle) * 60,
-              life: 0.5, maxLife: 0.5, colour: '#ff7a1a', size: 3,
+              life: 0.5, maxLife: 0.5, colour: C.EMBER, size: 3,
             });
           }
         }

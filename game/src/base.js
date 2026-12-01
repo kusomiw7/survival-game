@@ -13,6 +13,7 @@
 //     harvest 3 berries. A harvested plot is empty again, ready to replant.
 // Storage is deferred: no inventory constraint justifies it.
 import { FARM, TRAP, WATCHTOWER } from './config.js';
+import { C } from './palette.js';
 import { addResource, awardWoodcuttingXp } from './survival.js';
 
 function note(world, text) {
@@ -136,7 +137,7 @@ export function stepTraps(world) {
           const power = (0.3 + random() * 0.7) * 70;
           world.particles.push({
             x: enemy.x, y: enemy.y, vx: Math.cos(angle) * power, vy: Math.sin(angle) * power,
-            life: 0.5 + random() * 0.4, maxLife: 0.9, colour: '#c0c0c0', size: 2 + random() * 3,
+            life: 0.5 + random() * 0.4, maxLife: 0.9, colour: C.GREY, size: 2 + random() * 3,
           });
         }
       }
