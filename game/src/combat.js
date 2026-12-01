@@ -16,7 +16,10 @@ import { wallBetween } from './build.js';
 import { axeDamage, counterDamage, gatherSpeed } from './equipment.js';
 import { addDodgeExertion, addSwingExertion, recoveryMultiplier } from './exertion.js';
 import { isHittable } from './enemies.js';
+import { emitNoise, NOISE } from './noise.js';
 import { addActionFatigue, addResource, awardCombatXp, awardWoodcuttingXp, combatRecoveryMultiplier, woodcuttingGatherBonus } from './survival.js';
+import { applyFeel, feelParticles } from './feel.js';
+import { DODGE_IFRAME_SECONDS } from './iframes.js';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(ax - bx, ay - by);
@@ -116,6 +119,10 @@ export function startDodge(world, input) {
   p.dodgeDirY = dy / len;
   p.dodgeTimer = DODGE.durationSeconds;
   p.dodgeCooldown = DODGE.cooldownSeconds;
+  // v15: a dodge grants i-frames (iframes.js) — 0.4s of
+  // invulnerability from the moment the dodge starts. The dodge is a
+  // defensive tool now, not just a reposition.
+  p.invulnerableUntil = world.time + DODGE_IFRAME_SECONDS;
   p.hunger = Math.max(0, p.hunger - DODGE.hungerCost);
   p.dodgeHungerSpent += DODGE.hungerCost;
   p.dodges += 1;
@@ -146,6 +153,8 @@ export function startDodge(world, input) {
   }
   // v12: the dodge whoosh — fires once, on a successful dodge.
   if (world.sound) world.sound.play('dodge', world.time);
+  // v15: a dodge is loud (90px) — nearby wolves come to look.
+  emitNoise(world, p.x, p.y, NOISE.dodge, 'dodge');
   return true;
 }
 
@@ -207,6 +216,9 @@ export function startSwing(world, input) {
     addSwingExertion(world, true);
     // v11: a combat swing is strenuous — fatigue +0.2.
     addActionFatigue(world, SLEEP.swingFatigue);
+    // v15: the swing's whoosh carries 110px — a wolf that hears it
+    // comes to look. The noise fires on the swing, hit or whiff.
+    emitNoise(world, p.x, p.y, NOISE.combat, 'combat');
     return;
   }
   // A gather swing: the cooldown is divided by the axe's gathering speed
@@ -289,14 +301,17 @@ function resolveSwing(world) {
   if (counter) {
     p.counterattacks += 1;
     // v13: the counter flash the renderer picks up — COUNTER! text,
-    // spark particles and a 40ms hitstop in tick(). Presentation only:
-    // never sim state, never the replay hash.
+    // spark particles and a Heavy graded hitstop (feel.js) in tick().
+    // Presentation only: never sim state, never the replay hash.
     world.counterFx = { until: world.time + 0.6 };
   }
   if (world.particles) {
     const detail = world.visualDetail === undefined ? 1 : world.visualDetail;
     const random = world.rngVisual || Math.random;
-    for (let i = 0; i < Math.round(10 * detail); i += 1) {
+    // v15: the hit burst is graded (feel.js) — a counter is Heavy (20
+    // particles), an ordinary hit Medium (10). The count is the only
+    // thing the table sets here; the angles and powers are unchanged.
+    for (let i = 0; i < feelParticles(world, counter ? 'heavy' : 'medium'); i += 1) {
       const angle = random() * Math.PI * 2;
       const power = (0.3 + random() * 0.7) * 90;
       world.particles.push({
@@ -306,9 +321,10 @@ function resolveSwing(world) {
       });
     }
   }
-  // v13: a counter lands harder on screen too — a heavier shake. The
-  // shake is presentation only, never sim state or the hash.
-  world.shake = counter ? 0.8 : 0.5;
+  // v15: the hit's shake and hit-stop are graded (feel.js) — Medium
+  // (0.4 trauma, 55ms) for an ordinary hit, Heavy (0.8, 100ms) for a
+  // counter. Presentation only, never sim state or the hash.
+  applyFeel(world, counter ? 'heavy' : 'medium');
   // v12: the axe-thud — only on a real hit (whiffs return early above).
   if (world.sound) world.sound.play('hit', world.time);
   // v13: the heavy counter thud, AFTER 'hit' so the 19-sound
@@ -342,10 +358,17 @@ function gatherHit(world, input) {
   if (!best) return; // A swing at nothing still stirs the air.
   player.gatherFlash = 0.15;
   best.hitsLeft -= 1;
+  // v15: felling and mining are loud — a chop carries 160px, a pick
+  // strike 220px, and the sound comes from the node being hit.
+  // Picking berries or herbs is quiet (no noise).
+  if (best.kind === 'tree') emitNoise(world, best.x, best.y, NOISE.chop, 'chop');
+  else if (best.kind === 'rock' || best.kind === 'ore') emitNoise(world, best.x, best.y, NOISE.mine, 'mine');
   // v13: the hit flash is presentation only — the hash reads
   // hitsLeft, never flash — and it decays in regrowNodes.
   best.flash = 0.15;
-  const detail = world.visualDetail === undefined ? 1 : world.visualDetail;
+  // v15: a harvest hit is Small (feel.js) — a light tap (0.15 trauma,
+  // 4 particles, no hit-stop). Presentation only.
+  applyFeel(world, 'small');
   const random = world.rngVisual || Math.random;
   if (best.kind === 'tree') {
     // v11: the yield passes through the personal cap (99) and earns
@@ -355,7 +378,7 @@ function gatherHit(world, input) {
       awardWoodcuttingXp(world);
       world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} wood`, colour: C.GOLD, life: 1.1 });
     }
-    for (let i = 0; i < Math.round(8 * detail); i += 1) {
+    for (let i = 0; i < feelParticles(world, 'small'); i += 1) {
       const angle = random() * Math.PI * 2;
       const power = (0.3 + random() * 0.7) * 70;
       world.particles.push({
@@ -369,7 +392,7 @@ function gatherHit(world, input) {
       awardWoodcuttingXp(world);
       world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} stone`, colour: C.GREY, life: 1.1 });
     }
-    for (let i = 0; i < Math.round(8 * detail); i += 1) {
+    for (let i = 0; i < feelParticles(world, 'small'); i += 1) {
       const angle = random() * Math.PI * 2;
       const power = (0.3 + random() * 0.7) * 70;
       world.particles.push({
@@ -385,7 +408,7 @@ function gatherHit(world, input) {
       awardWoodcuttingXp(world);
       world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} ore`, colour: C.GOLD, life: 1.1 });
     }
-    for (let i = 0; i < Math.round(8 * detail); i += 1) {
+    for (let i = 0; i < feelParticles(world, 'small'); i += 1) {
       const angle = random() * Math.PI * 2;
       const power = (0.3 + random() * 0.7) * 70;
       world.particles.push({
@@ -400,7 +423,7 @@ function gatherHit(world, input) {
       awardWoodcuttingXp(world);
       world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} herbs`, colour: C.OLIVE, life: 1.1 });
     }
-    for (let i = 0; i < Math.round(8 * detail); i += 1) {
+    for (let i = 0; i < feelParticles(world, 'small'); i += 1) {
       const angle = random() * Math.PI * 2;
       const power = (0.3 + random() * 0.7) * 70;
       world.particles.push({
@@ -414,7 +437,7 @@ function gatherHit(world, input) {
       awardWoodcuttingXp(world);
       world.floaters.push({ x: best.x, y: best.y - 30, text: `+${added} berries`, colour: C.EMBER, life: 1.1 });
     }
-    for (let i = 0; i < Math.round(8 * detail); i += 1) {
+    for (let i = 0; i < feelParticles(world, 'small'); i += 1) {
       const angle = random() * Math.PI * 2;
       const power = (0.3 + random() * 0.7) * 70;
       world.particles.push({

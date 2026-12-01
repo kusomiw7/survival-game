@@ -16,6 +16,8 @@ import { watchtowerRevealed } from './base.js';
 import { menuButtons, volumeSliderRect, MENU_HOWTO, MENU_PAUSE, MENU_PAUSE_SETTINGS, MENU_SETTINGS, MENU_TITLE } from './menu.js';
 import { activeHint } from './tutorial.js';
 import { C, rgba } from './palette.js';
+import { INVESTIGATE_MARK_COLOUR, NOISE_RING_COLOUR } from './noise.js';
+import { playerInvulnerable } from './iframes.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -171,7 +173,58 @@ export function hudLayout(world) {
     rects.dayBanner = { x: VIEW_WIDTH / 2 - 200, y: 250, w: 400, h: 60 };
   }
   if (activeHint(world)) {
-    rects.tutorialHint = { x: VIEW_WIDTH / 2 - 320, y: VIEW_HEIGHT - 120, w: 640, h: 34 };
+    // v15: the hint bar dodges the world-space zone labels (the v12
+    // nit: it sat on the "stone · ore · cold" Ridge label). The default
+    // seat is the bottom centre; when a zone label would overlap it,
+    // the bar moves to sit just above that label, and if that seat is
+    // itself taken (the event log lives bottom-right) it moves above
+    // the log instead. The candidates are tried in order and the first
+    // seat clear of every label and every other HUD rect wins — so the
+    // bar never overlaps a zone label or any HUD rect, at any camera.
+    const camera = cameraFor(world, null);
+    const labels = zoneLabelRects(world, camera);
+    const base = { x: VIEW_WIDTH / 2 - 320, y: VIEW_HEIGHT - 120, w: 640, h: 34 };
+    const others = Object.values(rects).filter(Boolean);
+    const blockers = [...labels, ...others];
+    const candidates = [base.y];
+    for (const l of labels) candidates.push(l.y - base.h - 6);
+    candidates.push(483, 84);
+    // Fallback seat: y=483 is always clear of every HUD rect (the log
+    // starts at 523, the build menu ends at x=280, the day banner ends
+    // at 310) and of any zone label (a label that would sit at 483
+    // never triggers the dodge in the first place, so the two cannot
+    // coincide). The loop above normally picks an earlier seat.
+    rects.tutorialHint = { ...base, y: 483 };
+    for (const y of candidates) {
+      const r = { ...base, y };
+      if (!blockers.some((b) => rectsOverlap(r, b))) { rects.tutorialHint = r; break; }
+    }
+  }
+  return rects;
+}
+
+/** Two screen rects overlap (a shared edge is not an overlap). Shared
+ * with hudLayout and with the tests, so the dodge and the checks agree. */
+export function rectsOverlap(a, b) {
+  return a && b && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+/** The world-space zone labels (Mire, Ridge) as screen rects, when
+ * visible — the same geometry drawGround uses, so the HUD can dodge
+ * them. The box covers the 22px title and the 13px subtitle below it,
+ * with margin; only labels actually on screen are returned. Pure, so
+ * the tests can drive it with any camera. */
+export function zoneLabelRects(world, camera) {
+  const rects = [];
+  const mireX = (1650 + 2600) / 2 - camera.x;
+  const mireY = 120 - camera.y;
+  if (mireX > 0 && mireX < VIEW_WIDTH && mireY > 0 && mireY < VIEW_HEIGHT) {
+    rects.push({ x: mireX - 280, y: mireY - 26, w: 560, h: 62 });
+  }
+  const ridgeX = 1300 - camera.x;
+  const ridgeY = 1210 - camera.y;
+  if (ridgeX > 0 && ridgeX < VIEW_WIDTH && ridgeY > 0 && ridgeY < VIEW_HEIGHT) {
+    rects.push({ x: ridgeX - 280, y: ridgeY - 26, w: 560, h: 62 });
   }
   return rects;
 }
@@ -366,6 +419,7 @@ export function drawWorld(ctx, world, camera) {
   drawProjectiles(ctx, world, camera);
   drawParticles(ctx, world, camera);
   drawFloaters(ctx, world, camera);
+  drawNoiseRings(ctx, world, camera);
   drawFishingProgress(ctx, world, camera);
   drawNightLight(ctx, world, camera);
   if (stormActive(world)) drawRain(ctx, world, camera);
@@ -1224,6 +1278,17 @@ function drawWolf(ctx, wolf, camera, world) {
   const isSpitter = wolf.variant === 'spitter';
   const isBurrower = wolf.variant === 'burrower';
   const scale = isAsh ? 1.4 : isElite ? 1.2 : 1;
+  // v15: an investigating wolf carries a gold "?" — it heard something
+  // and is looking for it. Drawn first so the mark is never hidden by
+  // the body, and drawn for burrowers too (above their dirt trail).
+  if (wolf.state === 'investigate') {
+    ctx.save();
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = INVESTIGATE_MARK_COLOUR;
+    ctx.fillText('?', x, y - 30);
+    ctx.restore();
+  }
   // A burrowed burrower is underground: only a faint dirt trail shows.
   // The warning mound is drawn at the EMERGENCE point, not on the wolf.
   if (isBurrower && wolf.state === 'burrow') {
@@ -1734,6 +1799,15 @@ function drawPlayer(ctx, world, camera) {
   const y = player.y - camera.y;
   const hurt = player.hurtFlash > 0;
   const bob = player.moving ? Math.sin(world.time * 12) * 2 : 0;
+  // v15: i-frame flicker (iframes.js) — while the player is
+  // invulnerable the body blinks off every other 4-tick block
+  // ((tick >> 2) % 2), pure in world time so a replay draws the same
+  // frames. The shadow, the swing arc, the dodge trail and the step
+  // dust stay visible: the shadow anchors the position, the arc is
+  // information, and the trail only exists inside the 0.4s dodge
+  // window — gating it would hide it half the time.
+  const tick = Math.floor(world.time * 60);
+  const blinkOff = playerInvulnerable(world) && ((tick >> 2) % 2 === 0);
   ctx.save();
   ctx.translate(x, y + bob * 0.3);
   // Shadow (separate ellipse, art-synthesis).
@@ -1741,6 +1815,8 @@ function drawPlayer(ctx, world, camera) {
   ctx.beginPath();
   ctx.ellipse(0, 12, 16, 6, 0, 0, Math.PI * 2);
   ctx.fill();
+  // v15: the body flickers while invulnerable (blinkOff above).
+  if (!blinkOff) {
   // v14: the hooded survivor from the reference — steel-blue cloak with
   // a 1px dark outline, shadowed face with ember eye glints, timber
   // backpack and boots under the hem. Same footprint as before.
@@ -1811,6 +1887,7 @@ function drawPlayer(ctx, world, camera) {
   ctx.arc(player.facing * 3 - 2, -16, 1.5, 0, Math.PI * 2);
   ctx.arc(player.facing * 3 + 2, -16, 1.5, 0, Math.PI * 2);
   ctx.fill();
+  } // blinkOff: the body ends here; arc, trail and dust stay visible.
   // The swing arc (v9): while the windup runs, a translucent wedge shows
   // the 120-degree arc the hit will cover, so the player sees what the
   // swing will and will not reach. Drawn in world space, before the axe.
@@ -1838,6 +1915,8 @@ function drawPlayer(ctx, world, camera) {
   // Axe, raised while swinging. A combat swing winds back during the
   // 0.10s windup and follows through during the 0.28s recovery; a gather
   // swing keeps the old 0.22s animation.
+  // v15: the axe flickers with the body while invulnerable.
+  if (!blinkOff) {
   let swingAngle = 0.5;
   if (player.attackPhase === 'windup') {
     const t = 1 - player.attackTimer / COMBAT.windupSeconds;
@@ -1875,6 +1954,7 @@ function drawPlayer(ctx, world, camera) {
   ctx.lineTo(player.facing * 28, -6);
   ctx.stroke();
   ctx.restore();
+  } // blinkOff: the axe ends here.
   ctx.restore();
   if (player.gatherFlash > 0) {
     ctx.fillStyle = C.CREAM;
@@ -1930,29 +2010,77 @@ function drawFloaters(ctx, world, camera) {
   ctx.globalAlpha = 1;
 }
 
+/** v15: noise rings — a brief expanding gold ring at the noise source,
+ * so every sound the player makes is visible (loud = dangerous is
+ * learned by playing, not by reading). The ring grows from 0.2x to
+ * full radius over its 0.6s life and fades as it grows. Presentation
+ * only: the rings never steer the simulation and never enter the hash. */
+function drawNoiseRings(ctx, world, camera) {
+  for (const ring of world.noiseRings || []) {
+    const sx = ring.x - camera.x;
+    const sy = ring.y - camera.y;
+    if (sx < -ring.radius || sx > VIEW_WIDTH + ring.radius || sy < -ring.radius || sy > VIEW_HEIGHT + ring.radius) continue;
+    const t = 1 - ring.life / ring.maxLife; // 0 -> 1 over the ring's life
+    const radius = ring.radius * (0.2 + 0.8 * t);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 0.85 * (1 - t));
+    ctx.strokeStyle = NOISE_RING_COLOUR;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// v15: the night canvas is created once and reused — the old code
+// built a fresh canvas every frame, the one per-frame allocation in
+// the renderer (VfxKit's fixed-pool rule: never allocate per frame).
+// It is a scratch surface, cleared and repainted every frame, so
+// reusing it changes nothing visible. Lazy (not module-load) so Node
+// test imports of render.js never touch `document`.
+let nightCanvas = null;
+let nightCtx = null;
+
+/** The breathing of one light: a deterministic flicker in world.time
+ * (pure — the same time always draws the same frame), ±5% on a slow
+ * sine and ±3% on a faster one, phased by position so two fires never
+ * pulse in lockstep. Exported for the v15 tests. */
+export function lightFlicker(world, x, y) {
+  return 1 + 0.05 * Math.sin(world.time * 9 + x * 0.01) + 0.03 * Math.sin(world.time * 13 + y * 0.01);
+}
+
 /** Night darkness with warm holes of light around fires, torches and the player. */
 function drawNightLight(ctx, world, camera) {
   const dark = darknessLevel(world);
   if (dark <= 0.01) return;
-  const light = document.createElement('canvas');
-  light.width = VIEW_WIDTH;
-  light.height = VIEW_HEIGHT;
-  const lctx = light.getContext('2d');
+  if (typeof document === 'undefined') return;
+  if (!nightCanvas) {
+    nightCanvas = document.createElement('canvas');
+    nightCanvas.width = VIEW_WIDTH;
+    nightCanvas.height = VIEW_HEIGHT;
+    nightCtx = nightCanvas.getContext('2d');
+  }
+  const light = nightCanvas;
+  const lctx = nightCtx;
+  lctx.clearRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
+  lctx.globalCompositeOperation = 'source-over';
   lctx.fillStyle = rgba(C.PANEL_DEEP, dark);
   lctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
   lctx.globalCompositeOperation = 'destination-out';
   const holes = [];
   for (const fire of world.fires) {
-    if (isFireLit(fire)) holes.push({ x: fire.x - camera.x, y: fire.y - camera.y, r: fire.radius });
+    // v15: a lit fire's hole breathes with the flame (lightFlicker).
+    if (isFireLit(fire)) holes.push({ x: fire.x - camera.x, y: fire.y - camera.y, r: fire.radius * lightFlicker(world, fire.x, fire.y) });
   }
   for (const torch of world.torches) {
-    if (isTorchLit(torch)) holes.push({ x: torch.x - camera.x, y: torch.y - camera.y, r: torch.radius });
+    if (isTorchLit(torch)) holes.push({ x: torch.x - camera.x, y: torch.y - camera.y, r: torch.radius * lightFlicker(world, torch.x, torch.y) });
   }
   // A lit beacon is the brightest thing in the night: a wide hole of light.
   if (world.beacon && isBeaconLit(world.beacon)) {
-    holes.push({ x: world.beacon.x - camera.x, y: world.beacon.y - camera.y, r: 320 });
+    holes.push({ x: world.beacon.x - camera.x, y: world.beacon.y - camera.y, r: 320 * lightFlicker(world, world.beacon.x, world.beacon.y) });
   }
-  holes.push({ x: world.player.x - camera.x, y: world.player.y - camera.y, r: 110 });
+  holes.push({ x: world.player.x - camera.x, y: world.player.y - camera.y, r: 110 * lightFlicker(world, world.player.x, world.player.y) });
   for (const hole of holes) {
     const gradient = lctx.createRadialGradient(hole.x, hole.y, 10, hole.x, hole.y, hole.r);
     gradient.addColorStop(0, rgba(C.OUTLINE, 0.95));
@@ -1989,6 +2117,20 @@ function drawNightLight(ctx, world, camera) {
     ctx.fillStyle = bgradient;
     ctx.beginPath();
     ctx.arc(bx, by, 260, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // v15: torches get their own small warm glow too (they already cut a
+  // hole above; the glow is the warm half of the same light).
+  for (const torch of world.torches) {
+    if (!isTorchLit(torch)) continue;
+    const x = torch.x - camera.x;
+    const y = torch.y - camera.y;
+    const gradient = ctx.createRadialGradient(x, y, 4, x, y, 120);
+    gradient.addColorStop(0, rgba(C.EMBER, 0.12));
+    gradient.addColorStop(1, rgba(C.EMBER, 0));
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(x, y, 120, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -2278,8 +2420,12 @@ export function drawHud(ctx, world, screen) {
   }
   const hint = activeHint(world);
   if (hint) {
-    const hx = VIEW_WIDTH / 2 - 320;
-    const hy = VIEW_HEIGHT - 120;
+    // v15: the bar sits where hudLayout put it — which dodges the
+    // world-space zone labels (see hudLayout), so it never covers the
+    // "stone · ore · cold" Ridge label or any other HUD rect.
+    const hr = L.tutorialHint || { x: VIEW_WIDTH / 2 - 320, y: VIEW_HEIGHT - 120, w: 640, h: 34 };
+    const hx = hr.x;
+    const hy = hr.y;
     ctx.fillStyle = rgba(C.PANEL_DEEP, 0.82);
     ctx.beginPath();
     ctx.roundRect(hx, hy, 640, 34, 8);

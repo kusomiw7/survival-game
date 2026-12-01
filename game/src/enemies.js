@@ -12,10 +12,12 @@
 // spawn queue (built per night in world.js) decides the mix.
 import { ASHFANG, BEACON, BURROWER, COMBAT, CRAFT, ELITE, PLAYER, SIEGE, SPITTER, WOLF } from './config.js';
 import { C } from './palette.js';
+import { NOISE } from './noise.js';
 import { isFireLit, isTorchLit, wallBetween } from './build.js';
 import { beaconTarget, chewBeaconBy } from './beacon.js';
 import { damagePlayer } from './equipment.js';
 import { maybeBleed } from './survival.js';
+import { feelParticles } from './feel.js';
 
 function wolfDistance(ax, ay, bx, by) {
   return Math.hypot(ax - bx, ay - by);
@@ -114,6 +116,11 @@ export function stepWolf(world, wolf, dt) {
   }
 
   const distToPlayer = wolfDistance(wolf.x, wolf.y, player.x, player.y);
+
+  // v15: an investigating wolf walks to the noise source instead of
+  // running its normal machine. A burrower that was underground stays
+  // underground while it investigates.
+  if (wolf.state === 'investigate') return stepInvestigate(world, wolf, dt, distToPlayer);
 
   // The new variants run their own machines (below); the ordinary wolf,
   // the elite and the Ashfang share the v9 machine that follows.
@@ -224,23 +231,29 @@ export function stepWolf(world, wolf, dt) {
       wolf.attackCooldown = stats.attackCooldown;
       // Armor reduces combat damage (see equipment.js): the log line
       // carries the real, reduced damage.
-      damagePlayer(world, stats.damage, wolf.variant === 'ashfang'
+      const dealt = damagePlayer(world, stats.damage, wolf.variant === 'ashfang'
         ? 'An Ashfang mauls you!'
         : wolf.variant === 'elite' ? 'An elite wolf mauls you!' : 'A wolf bites you!', wolf.variant);
-      // v12: the bite snap — the defeat screen names the variant.
-      if (world.sound) world.sound.play('bite', world.time);
-      // v11: a confirmed bite rolls once for bleeding (no armor 25% /
-      // leather 20% / iron 15%, non-stacking, one gameplay-stream draw).
-      // Spitter globs, burrower eruptions and boss strikes are not bites
-      // and never roll.
-      maybeBleed(world);
-      if (world.particles) {
-        const detail = world.visualDetail === undefined ? 1 : world.visualDetail;
-        for (let i = 0; i < Math.round(10 * detail); i += 1) {
-          world.particles.push({
-            x: player.x, y: player.y, vx: (world.rngVisual() - 0.5) * 160, vy: (world.rngVisual() - 0.5) * 160,
-            life: 0.5, maxLife: 0.5, colour: C.EMBER, size: 3,
-          });
+      // v15: a bite that lands on i-frames deals 0 — and a blocked bite
+      // is not a bite at all: no snap, no bleed roll, no blood. The
+      // wolf still spent its attack (attackHitDone / cooldown above),
+      // so a dodge costs the wolf its lunge.
+      if (dealt > 0) {
+        // v12: the bite snap — the defeat screen names the variant.
+        if (world.sound) world.sound.play('bite', world.time);
+        // v11: a confirmed bite rolls once for bleeding (no armor 25% /
+        // leather 20% / iron 15%, non-stacking, one gameplay-stream draw).
+        // Spitter globs, burrower eruptions and boss strikes are not bites
+        // and never roll.
+        maybeBleed(world);
+        if (world.particles) {
+          // v15: a bite's blood burst is Heavy (feel.js) — 20 particles.
+          for (let i = 0; i < feelParticles(world, 'heavy'); i += 1) {
+            world.particles.push({
+              x: player.x, y: player.y, vx: (world.rngVisual() - 0.5) * 160, vy: (world.rngVisual() - 0.5) * 160,
+              life: 0.5, maxLife: 0.5, colour: C.EMBER, size: 3,
+            });
+          }
         }
       }
     }
@@ -273,6 +286,73 @@ export function stepWolf(world, wolf, dt) {
   } else {
     wolf.facing = player.x >= wolf.x ? 1 : -1;
   }
+  return 'alive';
+}
+
+/** v15: one tick of an investigating wolf. It walks to the noise
+ * source, looks around for ~6s, then resumes exactly what it was
+ * doing, with the time it had left when the noise interrupted it.
+ * Arriving early means waiting at the source, not leaving early. A
+ * burrower that was underground stays underground (it follows the
+ * vibration, not the sightline) and never winds up from below. A
+ * surfaced enemy that walks into the player mid-investigation attacks
+ * — it found the player, so the hunt resumes on the spot — at the
+ * hunt windup range (140px), like a hunting wolf: the investigate is
+ * checking a sound, but once the player is found the attack is the
+ * same. A gentler find range (60px) and a cautious approach (0.55x)
+ * were measured and rejected: they make the game too easy for the
+ * prepared pilots (S3 and Siege 12/12) while only saving one v3
+ * scenario, and no (find range, approach speed) pair satisfies both
+ * the bands and v3. */
+function stepInvestigate(world, wolf, dt, distToPlayer) {
+  const player = world.player;
+  const stats = statsFor(wolf);
+  const night = world.clock >= 0.58 && world.clock < 0.96;
+  const speed = night ? stats.nightSpeed : stats.speed;
+  const underground = wolf.prevState === 'burrow';
+  // Found the player on the way: wind up on the player, like a hunting
+  // wolf would, at the hunt windup range. A spitter fires from its own
+  // windup machine.
+  if (!underground && wolf.variant !== 'burrower'
+    && distToPlayer < COMBAT.windupRange && wolf.attackCooldown <= 0
+    && !wallBetween(world, wolf.x, wolf.y, player.x, player.y)) {
+    wolf.state = 'windup';
+    wolf.stateTime = wolf.variant === 'spitter' ? SPITTER.windupSeconds
+      : wolf.variant === 'ashfang' ? COMBAT.ashfangWindupSeconds : COMBAT.wolfWindupSeconds;
+    wolf.attackDir = Math.atan2(player.y - wolf.y, player.x - wolf.x);
+    wolf.attackHitDone = false;
+    return 'alive';
+  }
+  const d = Math.hypot(wolf.investigateX - wolf.x, wolf.investigateY - wolf.y);
+  if (d > NOISE.arrivePx) {
+    if (underground) {
+      // Underground: no walls, no fire push — straight at the source.
+      const len = d || 1;
+      wolf.x += ((wolf.investigateX - wolf.x) / len) * BURROWER.speed * dt;
+      wolf.y += ((wolf.investigateY - wolf.y) / len) * BURROWER.speed * dt;
+      wolf.x = Math.max(24, Math.min(2576, wolf.x));
+      wolf.y = Math.max(24, Math.min(1776, wolf.y));
+    } else {
+      // Full speed at the source: the wolf heard a sound and goes to
+      // check it, it does not creep. A cautious approach (0.55x) was
+      // measured and rejected (see NOISE): it makes the prepared
+      // pilots win too much (S3 and Siege 12/12).
+      moveWolf(world, wolf, wolf.investigateX, wolf.investigateY, speed, dt);
+    }
+  }
+  if (wolf.stateTime <= 0) {
+    wolf.state = wolf.prevState || 'stalk';
+    wolf.stateTime = wolf.prevStateTime ?? stats.howlSeconds;
+    wolf.prevState = null;
+    wolf.prevStateTime = 0;
+    wolf.investigateX = 0;
+    wolf.investigateY = 0;
+  }
+  if (!underground) {
+    applyFirePush(world, wolf, speed, dt);
+    clampOutOfWalls(world, wolf);
+  }
+  wolf.facing = player.x >= wolf.x ? 1 : -1;
   return 'alive';
 }
 

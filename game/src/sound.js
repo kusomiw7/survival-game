@@ -32,8 +32,18 @@ export function createSound() {
     musicOn: false,
     ctx: null,
     master: null,
+    musicBus: null,
     musicTimer: null,
     musicChord: 0,
+    // v15: the pickup combo (opengame arcade-2d) — consecutive
+    // pickups within 1.5s of game time rise 40Hz a step, capped at
+    // +12. Tracked on game time, so it is deterministic in tests.
+    pickupCombo: 0,
+    lastPickupAt: -99,
+    // v15: the music duck level (opengame game-audio) — 1 is full
+    // volume, 0.5 is -6dB. Stored even headless; applied to the music
+    // bus when a context attaches.
+    duckLevel: 1,
     // True when a sound would actually be heard: audio attached, not
     // muted, and the volume above zero. Tests use this to prove the mute
     // and volume settings work without needing an audio device.
@@ -63,20 +73,50 @@ export function createSound() {
         engine.master = engine.ctx.createGain();
         engine.master.gain.value = engine.muted ? 0 : engine.volume * 0.5;
         engine.master.connect(engine.ctx.destination);
+        // v15: the music has its own bus under the master, so ducking
+        // the ambience never touches the combat effects.
+        engine.musicBus = engine.ctx.createGain();
+        engine.musicBus.gain.value = engine.duckLevel;
+        engine.musicBus.connect(engine.master);
       } catch {
         engine.ctx = null;
         return false;
       }
       return true;
     },
+    // v15: duck the ambient music (opengame game-audio: -3 to -6dB on
+    // boss warnings / key moments). 0.5 is -6dB. Only the music bus
+    // ducks — combat SFX stay at full volume so fight feedback is
+    // never muffled. Headless, the level is just stored (testable via
+    // duckLevel) and applied when the context attaches.
+    setDuck(level) {
+      engine.duckLevel = Math.max(0, Math.min(1, level));
+      if (engine.musicBus) engine.musicBus.gain.value = engine.duckLevel;
+      return engine.duckLevel;
+    },
     // Queue one effect. Always logged (the game asked for it); only
     // synthesized when audible. `t` is game time in seconds when the
     // caller passes it, so tests can assert ordering and timing.
     play(name, t) {
       const at = typeof t === 'number' ? t : 0;
-      engine.log.push({ name, t: at });
+      // v15: the pickup combo pitch-up (opengame arcade-2d client.js:
+      // 660 + min(combo,12)*40 Hz). 'pickup' is the fish catch and the
+      // warehouse move; 'gather' shares the mechanism — rapid
+      // berry/herb picks are this game's real rapid pickups — from its
+      // own base (520). A pickup more than 1.5s after the last one
+      // restarts the combo at 0. The computed frequency rides on the
+      // log entry so tests can assert it without an audio device.
+      let freq = null;
+      if (name === 'pickup' || name === 'gather') {
+        if (at - engine.lastPickupAt <= 1.5) engine.pickupCombo += 1;
+        else engine.pickupCombo = 0;
+        engine.lastPickupAt = at;
+        const base = name === 'pickup' ? 660 : 520;
+        freq = base + Math.min(engine.pickupCombo, 12) * 40;
+      }
+      engine.log.push({ name, t: at, ...(freq !== null ? { freq } : {}) });
       if (!engine.audible()) return;
-      synth(engine, name);
+      synth(engine, name, freq);
     },
     clear() {
       engine.log.length = 0;
@@ -106,8 +146,10 @@ export function createSound() {
 // One effect, synthesized from primitives. Each case is a few lines:
 // an oscillator (type/frequency slide) and/or a noise burst through a
 // band-pass filter, with a short exponential gain envelope. Nothing here
-// reads the game RNG — the sounds are fixed recipes.
-function synth(engine, name) {
+// reads the game RNG — the sounds are fixed recipes. `freq` is the
+// combo-adjusted base frequency for pickup/gather (v15); other sounds
+// ignore it.
+function synth(engine, name, freq) {
   const ctx = engine.ctx;
   if (!ctx) return;
   const now = ctx.currentTime;
@@ -144,8 +186,8 @@ function synth(engine, name) {
   };
   switch (name) {
     case 'chop': tone('triangle', 180, 0.09, 0.5, 70); noise(0.06, 0.25, 900); break;
-    case 'gather': tone('sine', 520, 0.08, 0.25, 760); break;
-    case 'pickup': tone('sine', 660, 0.07, 0.3, 990); break;
+    case 'gather': tone('sine', freq || 520, 0.08, 0.25, (freq || 520) * 1.46); break;
+    case 'pickup': tone('sine', freq || 660, 0.07, 0.3, (freq || 660) * 1.5); break;
     case 'hit': tone('square', 220, 0.08, 0.35, 90); noise(0.05, 0.2, 1400); break;
     // v13: the counter thud — a low, heavy hit under the regular 'hit':
     // a square wave falling 160 -> 50 Hz plus a short low rumble.
@@ -182,7 +224,7 @@ function playChord(engine, freqs) {
   const filter = ctx.createBiquadFilter();
   filter.type = 'lowpass';
   filter.frequency.value = 900;
-  filter.connect(engine.master);
+  filter.connect(engine.musicBus || engine.master);
   for (const freq of freqs) {
     const osc = ctx.createOscillator();
     const g = ctx.createGain();

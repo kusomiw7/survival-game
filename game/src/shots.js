@@ -56,8 +56,25 @@ export function stageShot(name, world) {
     // v12 fixed HUD: Day 2, daylight, a workbench built — the six status
     // lines, the equipment and skills lines, the build menu, all in
     // frame with no overlap.
+    // v15: the frame also shows the noise mechanic — it stops on a tick
+    // where a fresh noise ring (life > 0.3s of its 0.6s) is on screen,
+    // so the gold ring is clearly visible around the player or the tree
+    // being chopped. The pilot chops and walks constantly on Day 2, so
+    // a fresh ring is present on most ticks.
+    // Box-art (opengame-template-cover): the frame must not stop while
+    // the big dawn "DAY 2" banner is still up — the banner sits
+    // dead-centre over the ring and the player. Wait for it to fade
+    // (a few seconds into Day 2); the ring is still fresh on most
+    // ticks after that.
+    // The ring must be a LOUD one (chop 160 / mine 220 / combat 110):
+    // a walk or fish ring (20px) draws at ~12px and is invisible at a
+    // glance, and the first v15 retake stopped on one buried under the
+    // campfire label. The pilot chops constantly on Day 2, so a chop
+    // ring is present on most ticks.
     const record = runReplay(world, (w) => (
       w.day === 2 && !isNight(w) && w.workbenches.length > 0
+      && (!w.dayBanner || w.time >= w.dayBanner.until)
+      && (w.noiseRings || []).some((r) => r.life > 0.3 && (r.kind === 'chop' || r.kind === 'mine' || r.kind === 'combat'))
     ), 560, FULL_OPTS);
     return { screen: SCREEN_PLAY, replay: record };
   }

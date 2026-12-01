@@ -16,6 +16,7 @@ import { craftArmor, craftAxe, hideDropFor, upgradeWorkbench } from './equipment
 import { stepExertion } from './exertion.js';
 import { addResource, bandageAction, buildWarehouse, catchSickness, depositAll, medicineAction, onAshfangSlain, startDrinking, startSleep, stepSurvival, wakeSleep, withdrawAll } from './survival.js';
 import { stepTutorial, createTutorial } from './tutorial.js';
+import { emitNoise, NOISE, stepNoise } from './noise.js';
 
 export const EVENT_GAME_OVER = 1;
 export const EVENT_DAY_PASSED = 2;
@@ -132,6 +133,10 @@ export function createWorld(seed = WORLD_SEED_DEFAULT) {
     rngGame: deriveStream(seed, 2),
     rngVisual: deriveStream(seed, 3),
     visualDetail: 1,
+    // v15: noise / threat-memory perception — the sequence counter is
+    // gameplay (it enters the hash); the rings are presentation only.
+    noiseSeq: 0,
+    noiseRings: [],
     // Beacon siege state: warning window after ignition, and the last time
     // the beacon took damage (drives the off-screen attack indicator).
     siegeWarnUntil: 0,
@@ -172,6 +177,13 @@ export function resetWorld(world) {
   if (world.visualDetail === undefined) world.visualDetail = 1;
   world.siegeWarnUntil = 0;
   world.beaconAttackedAt = -99;
+  // v15: a fresh run forgets every noise it ever made.
+  world.noiseSeq = 0;
+  world.noiseRings = [];
+  // v15: a fresh run carries no pending hit-stop request (feel.js —
+  // the request is presentation only, never hashed, but a stale one
+  // would freeze the first frame of the new run).
+  world.hitstopRequest = 0;
   const random = world.rngTerrain;
   world.time = 0;
   world.day = 1;
@@ -286,6 +298,10 @@ export function resetWorld(world) {
     attackHitDone: false, attackBuffer: 0,
     dodgeTimer: 0, dodgeCooldown: 0, dodgeDirX: 1, dodgeDirY: 0,
     dodges: 0, counterattacks: 0, bitesTaken: 0, biteDamage: 0, dodgeHungerSpent: 0,
+    // v15: i-frames (iframes.js) — the game-time second until which
+    // the player is untouchable. 0 means vulnerable. It enters the
+    // hash (C segment below): a dodge changes the fight.
+    invulnerableUntil: 0,
     wolvesSlain: 0, woodGathered: 0, stoneGathered: 0, berriesGathered: 0,
     builtCount: 0, daysSurvived: 0,
   };
@@ -469,7 +485,8 @@ export function gameplayHash(world) {
     parts.push(`p${r(p.x)},${r(p.y)},${r(p.health)},${r(p.hunger)},${p.wood},${p.stone},${p.berries},${p.meals},${p.torches},${p.wolvesSlain},${p.woodGathered},${p.stoneGathered},${p.berriesGathered},${p.builtCount},${r(p.attackCooldown)},${p.hasRod ? 1 : 0},${p.fish}`);
     // Combat state is gameplay: a dodge, a windup or a counterattack
     // changes the hash, while particles and shake never do.
-    parts.push(`C${p.attackPhase},${r(p.attackTimer)},${r(p.attackDir)},${r(p.dodgeCooldown)},${r(p.dodgeTimer)},${r(p.dodgeDirX)},${r(p.dodgeDirY)},${p.dodges},${p.counterattacks},${p.bitesTaken},${r(p.biteDamage)},${p.dodgeHungerSpent}`);
+    // v15: invulnerableUntil joins it — a dodge changes the fight.
+    parts.push(`C${p.attackPhase},${r(p.attackTimer)},${r(p.attackDir)},${r(p.dodgeCooldown)},${r(p.dodgeTimer)},${r(p.dodgeDirX)},${r(p.dodgeDirY)},${p.dodges},${p.counterattacks},${p.bitesTaken},${r(p.biteDamage)},${p.dodgeHungerSpent},${r(p.invulnerableUntil || 0)}`);
     // v10 equipment + exertion: the axe and armor tiers, ore, hides,
     // herbs, and the cumulative exertion value.
     parts.push(`E${p.axeTier || 'stone'},${p.armorTier || 'none'},${p.ore},${p.hides},${p.herbs},${p.oreGathered},${p.herbsGathered},${r(p.exertion || 0)},${r(p.lastStrenuousAt || 0)},${p.trapsTriggered || 0},${p.farmHarvests || 0}`);
@@ -478,7 +495,7 @@ export function gameplayHash(world) {
     // morale + its per-source cooldowns, skill XP, bandages/medicine,
     // sleep progress, cap hits, drinks/sleeps taken. The RNG state
     // itself is hashed above (R...), not just the seed.
-    parts.push(`V${p.thirst ?? 100},${p.thirstTicks || 0},${p.thirstZeroTicks || 0},${r(p.warmth ?? 100)},${p.bleeding ? 1 : 0},${p.bleedTicks || 0},${p.sick ? 1 : 0},${p.inFog ? 1 : 0},${r(p.fatigue || 0)},${r(p.morale ?? 70)},${r(p.moraleCooldowns?.heavy ?? -99)},${r(p.moraleCooldowns?.beacon ?? -99)},${r(p.moraleCooldowns?.lowHp ?? -99)},${p.skillXp?.woodcutting || 0},${p.skillXp?.fishing || 0},${p.skillXp?.combat || 0},${p.bandages || 0},${p.medicine || 0},${p.sleeping ? 1 : 0},${r(p.sleepElapsed || 0)},${r(p.sleepStartFatigue || 0)},${p.capsHit || 0},${p.drinksTaken || 0},${p.sleepsTaken || 0}`);
+    parts.push(`V${p.thirst ?? 100},${p.thirstTicks || 0},${p.thirstZeroTicks || 0},${r(p.warmth ?? 100)},${p.bleeding ? 1 : 0},${p.bleedTicks || 0},${p.sick ? 1 : 0},${p.inFog ? 1 : 0},${r(p.fatigue || 0)},${r(p.morale ?? 70)},${r(p.moraleCooldowns?.heavy ?? -99)},${r(p.moraleCooldowns?.beacon ?? -99)},${r(p.moraleCooldowns?.lowHp ?? -99)},${p.skillXp?.woodcutting || 0},${p.skillXp?.fishing || 0},${p.skillXp?.combat || 0},${p.bandages || 0},${p.medicine || 0},${p.sleeping ? 1 : 0},${r(p.sleepElapsed || 0)},${r(p.sleepStartFatigue || 0)},${p.capsHit || 0},${p.drinksTaken || 0},${p.sleepsTaken || 0},${r(p.walkNoiseAcc || 0)}`);
   }
   // The drink channel and the warehouse inventories are gameplay: a drink
   // in progress or a stored log changes the hash.
@@ -489,9 +506,13 @@ export function gameplayHash(world) {
   // The pond stock and the cast state are gameplay: a fish caught or a cast
   // in progress changes the hash, while ripples and splashes never do.
   if (world.pond) parts.push(`P${world.pond.fishStock}`);
+  // v15: the noise history is gameplay state — the event count is
+  // hashed (the rings themselves are presentation only, like particles,
+  // and never enter the hash).
   if (world.fishing) parts.push(`F${world.fishing.active ? 1 : 0},${r(world.fishing.elapsed)}`);
+  parts.push(`N${world.noiseSeq || 0}`);
   for (const w of world.wolves) {
-    parts.push(`w${r(w.x)},${r(w.y)},${r(w.health)},${w.state},${r(w.stateTime)},${w.variant},${w.siege ? 1 : 0},${r(w.attackCooldown)},${r(w.attackDir || 0)},${w.attackHitDone ? 1 : 0},${r(w.projectileCooldown || 0)},${r(w.emergeX || 0)},${r(w.emergeY || 0)}`);
+    parts.push(`w${r(w.x)},${r(w.y)},${r(w.health)},${w.state},${r(w.stateTime)},${w.variant},${w.siege ? 1 : 0},${r(w.attackCooldown)},${r(w.attackDir || 0)},${w.attackHitDone ? 1 : 0},${r(w.projectileCooldown || 0)},${r(w.emergeX || 0)},${r(w.emergeY || 0)},${r(w.investigateX || 0)},${r(w.investigateY || 0)},${w.prevState || '-'},${r(w.prevStateTime || 0)}`);
   }
   // Ashlord: position, health, attack state, pattern and count — the boss
   // is a separate entity, so it hashes separately from the pack.
@@ -791,6 +812,14 @@ export function stepWorld(world, dt, input, dayLength) {
     player.x = Math.max(24, Math.min(WORLD_WIDTH - 24, player.x));
     player.y = Math.max(24, Math.min(WORLD_HEIGHT - 24, player.y));
     if (input.mx !== 0) player.facing = input.mx > 0 ? 1 : -1;
+    // v15: walking is audible — a footstep every 60px travelled,
+    // carrying 20px. The counter is hashed, so the footstep schedule
+    // is deterministic.
+    player.walkNoiseAcc = (player.walkNoiseAcc || 0) + PLAYER.speed * dt;
+    if (player.walkNoiseAcc >= NOISE.walkStepPx) {
+      player.walkNoiseAcc -= NOISE.walkStepPx;
+      emitNoise(world, player.x, player.y, NOISE.walk, 'walk');
+    }
   }
   // Walls are solid for the player too: stop at the wall face, never step through.
   for (const wall of world.walls) {
@@ -972,6 +1001,8 @@ export function stepWorld(world, dt, input, dayLength) {
     f.y -= 26 * dt;
     if (f.life <= 0) world.floaters.splice(i, 1);
   }
+  // v15: the noise rings fade (visual only — rings never enter the hash).
+  stepNoise(world, dt);
 
   // v12: the tutorial watches for firsts (pure reads — no RNG, no hash
   // impact) and the defeat screen records its cause exactly once, on

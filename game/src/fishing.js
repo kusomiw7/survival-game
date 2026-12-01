@@ -19,6 +19,8 @@ import { C } from './palette.js';
 import { skillLevelFor } from './config.js';
 import { isNearShore } from './zones.js';
 import { awardFishingXp } from './survival.js';
+import { emitNoise, NOISE } from './noise.js';
+import { applyFeel } from './feel.js';
 
 function note(world, text) {
   world.log.unshift(text);
@@ -72,6 +74,9 @@ export function startFishing(world) {
   fishing.active = true;
   fishing.elapsed = 0;
   fishing.healthAtStart = player.health;
+  // v15: the cast's splash is a small noise (20px) — a wolf would
+  // have to be at the shore to hear it.
+  emitNoise(world, player.x, player.y, NOISE.fish, 'fish');
   note(world, 'Casting… stand still for 3s.');
   return true;
 }
@@ -107,8 +112,14 @@ export function stepFishing(world, dt, input) {
       player.fish += 1;
       // v11: a completed catch is a meaningful action — 3 Fishing XP.
       awardFishingXp(world);
+      // v15: the catch's plip is a small noise (20px), like the cast.
+      emitNoise(world, player.x, player.y, NOISE.fish, 'fish');
       // v12: the catch plip.
       if (world.sound) world.sound.play('pickup', world.time);
+      // v15: a hook is Medium (feel.js) — a solid pulse (0.4 trauma,
+      // 55ms hit-stop, 8 ripple particles already in the 6-12 band).
+      // Presentation only.
+      applyFeel(world, 'medium');
       world.floaters.push({ x: player.x, y: player.y - 28, text: '+1 Fish', colour: C.STEEL_BLUE, life: 1.1 });
       // Ripples are visual only: the visual stream supplies every draw, so
       // the splash can never steer the simulation or the gameplay hash.

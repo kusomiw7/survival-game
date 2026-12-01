@@ -246,7 +246,7 @@ console.log('4. Dodge escapes a committed attack; dodging into it still hurts');
   const world = freshWorld();
   const p = world.player;
   p.facing = 1;
-  placeWolf(world, p.x + 100, p.y, 'hunt', 99, 'wolf', Math.PI);
+  const wolf = placeWolf(world, p.x + 100, p.y, 'hunt', 99, 'wolf', Math.PI);
   // Same windup, but dodge TOWARD the wolf — straight into the line.
   const dodgeInto = (w, i) => {
     const input = idleInput(w);
@@ -254,7 +254,15 @@ console.log('4. Dodge escapes a committed attack; dodging into it still hurts');
     return input;
   };
   runTicks(world, 72, dodgeInto);
-  check('dodge into the committed line: bitten once (-9 HP)', p.bitesTaken === 1 && p.biteDamage === 9, `hp=${p.health} bites=${p.bitesTaken} dmg=${p.biteDamage}`);
+  // v15: a dodge now grants i-frames (iframes.js, 0.3s), so dodging
+  // into the committed line is protected — the bite lands inside the
+  // frames and is refused. The wolf still spent its attack
+  // (attackHitDone), so the old "bitten once (-9 HP)" expectation no
+  // longer holds: the dodge is a defensive tool now, not just a
+  // reposition. The line is still dangerous once the frames expire
+  // (see the post-hit i-frame tests in logic-v15, section L).
+  check('v15: dodge into the committed line: the bite is blocked by i-frames (no damage)', p.bitesTaken === 0 && p.biteDamage === 0 && p.health === 100, `hp=${p.health} bites=${p.bitesTaken} dmg=${p.biteDamage}`);
+  check('v15: the wolf still spent its lunge on the frames', wolf.attackHitDone === true, `hitDone=${wolf.attackHitDone}`);
 }
 
 // --- 5. Dodge cooldown and hunger ---

@@ -5,7 +5,7 @@
 // settings and saves live in localStorage (autosave at each dawn, save on
 // quit), and the WebAudio sound engine starts on the first gesture.
 import { DAY_LENGTH_SECONDS, STEP, VIEW_HEIGHT, VIEW_WIDTH } from './config.js';
-import { createWorld, resetWorld, stageQuickSiege, stepWorld, EVENT_DAY_PASSED } from './world.js';
+import { createWorld, resetWorld, stageQuickSiege, stepWorld, isNight, EVENT_DAY_PASSED } from './world.js';
 import { consumeAnyKey, consumeMenuKeys, consumeOneShots, createInput, escapePressed, pollWorldInput, restartPressed } from './input.js';
 import { cameraFor, drawGameOver, drawHud, drawMenu, drawVictory, drawWorld, SCREEN_OVER, SCREEN_PAUSE, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN } from './render.js';
 import { stageShot, stageTitle } from './shots.js';
@@ -38,12 +38,20 @@ let screen = SCREEN_TITLE;
 let menuFlow = createMenuFlow(!!loadSave(store));
 let accumulator = 0;
 let lastTime = 0;
-// v13: the counter hitstop — a wall-time freeze, never sim time. See
-// tick(): when player.counterattacks rises, the next 40ms of rAF time
-// is dropped before stepping. prevCounterattacks tracks the last seen
-// count so a world reset (counterattacks back to 0) never triggers it.
+// v13/v15: the graded hit-stop — a wall-time freeze, never sim time.
+// See tick(): when a graded hit lands, the sim posts a request
+// (world.hitstopRequest, ms — Medium 55, Heavy 100, see feel.js) and
+// the next rAF frame drops that much time before stepping. The request
+// is consumed in tick() and cleared by resetWorld, so a world reset
+// never triggers a stale freeze.
 let hitstopUntil = 0;
-let prevCounterattacks = 0;
+
+// v15: the ambient music pauses when the tab hides (opengame
+// game-audio) and resumes when it comes back, only while playing.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) sound.stopMusic();
+  else if (screen === SCREEN_PLAY) sound.startMusic();
+});
 
 function announce(text) {
   if (statusLine) statusLine.textContent = text;
@@ -66,7 +74,6 @@ function executeMenuAction(action) {
     case 'new':
       resetWorld(world);
       hitstopUntil = 0;
-      prevCounterattacks = 0;
       screen = SCREEN_PLAY;
       sound.startMusic();
       announce('Playing Emberwild. Gather by day, survive the night.');
@@ -77,7 +84,6 @@ function executeMenuAction(action) {
       // and the starter resources. It never touches the classic save.
       stageQuickSiege(world);
       hitstopUntil = 0;
-      prevCounterattacks = 0;
       screen = SCREEN_PLAY;
       sound.startMusic();
       announce('Quick Siege — Day 3 dusk. Light the beacon (V) and hold the signal 25s.');
@@ -213,15 +219,14 @@ function tick(time) {
     // Any key or click dismisses the active tutorial hint.
     if (input.clicked || consumeAnyKey(input)) dismissTutorial(world);
     const frameInput = pollWorldInput(input, cameraFor(world, settings), world);
-    // v13: counter hitstop — presentation only. When the counter count
-    // rises, the next 40ms of wall time is dropped: this frame draws but
-    // does not step, and the dropped time never enters the accumulator,
-    // the sim, or the replay hash. The rAF timestamp and performance.now()
-    // share one clock, so the comparison is direct. A reset world has
-    // counterattacks 0, which is never > prev, so no stale trigger.
-    const counters = world.player.counterattacks;
-    if (counters > prevCounterattacks) hitstopUntil = time + 40;
-    prevCounterattacks = counters;
+    // v15: graded hit-stop — presentation only. A hit posted a
+    // request (world.hitstopRequest, ms) during the last steps; this
+    // frame draws but does not step until the freeze expires, and the
+    // dropped time never enters the accumulator, the sim, or the
+    // replay hash. The rAF timestamp and performance.now() share one
+    // clock, so the comparison is direct. The request is consumed
+    // here, so one hit freezes once.
+    if (world.hitstopRequest) { hitstopUntil = time + world.hitstopRequest; world.hitstopRequest = 0; }
     if (time < hitstopUntil) { drawFrame(); return; }
     accumulator += dt;
     let guard = 0;
@@ -267,6 +272,11 @@ function tick(time) {
         consumed = true;
       }
     }
+    // v15: duck the ambient music -6dB while the night hunt or the
+    // boss is on (opengame game-audio) — the warning moments get
+    // sonic room. setDuck is a no-op when the level is unchanged, so
+    // calling it every frame costs nothing.
+    sound.setDuck((isNight(world) && world.wolves.length > 0) || world.boss ? 0.5 : 1);
     // Autosave at each dawn: the save is always the last living morning.
     // v13: a siege run never autosaves — it must not overwrite the
     // classic save.
@@ -315,7 +325,6 @@ function tick(time) {
       if (wasSiege) stageQuickSiege(world);
       else resetWorld(world);
       hitstopUntil = 0;
-      prevCounterattacks = 0;
       screen = SCREEN_PLAY;
       sound.startMusic();
       announce(wasSiege

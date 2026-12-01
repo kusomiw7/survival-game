@@ -11,6 +11,8 @@
 // 57 (one iron counter kills a 55 HP wolf), steel counter 66.
 import { COMBAT, EQUIPMENT } from './config.js';
 import { onHeavyDamage, onLowHp } from './survival.js';
+import { applyFeel } from './feel.js';
+import { playerInvulnerable, POST_HIT_IFRAME_SECONDS } from './iframes.js';
 
 function note(world, text) {
   world.log.unshift(text);
@@ -48,6 +50,13 @@ export function armorReduction(world) {
  * real (armor-reduced) damage.
  */
 export function damagePlayer(world, amount, label, cause) {
+  // v15: i-frames (iframes.js) — a dodge or a recent hit makes the
+  // player untouchable, so combat damage is refused entirely: no
+  // health loss, no hurt flash, no bite count, no morale hit, no log
+  // line, and the defeat screen never names a hit that dealt nothing.
+  // Poison / cold / hunger / thirst never come through here, so DoT
+  // is unaffected. Returns the damage dealt (0 when blocked).
+  if (playerInvulnerable(world)) return 0;
   // v12: remember what hurt the player (category only) — the defeat
   // screen names the cause. Starve/poison/bleed/freeze/thirst mark
   // themselves at their own damage sites in world.js / survival.js.
@@ -56,10 +65,16 @@ export function damagePlayer(world, amount, label, cause) {
   const before = player.health;
   const dealt = amount * (1 - armorReduction(world));
   player.health = Math.max(0, player.health - dealt);
+  // v15: taking a hit grants post-hit i-frames (iframes.js) — 1.0s
+  // during which the next hit is refused, so one bad moment cannot
+  // chain into an instant multi-bite death.
+  if (dealt > 0) player.invulnerableUntil = world.time + POST_HIT_IFRAME_SECONDS;
   player.hurtFlash = 0.35;
   player.bitesTaken = (player.bitesTaken || 0) + 1;
   player.biteDamage = (player.biteDamage || 0) + dealt;
-  world.shake = 0.8;
+  // v15: taking a combat hit is Heavy (feel.js) — 0.8 trauma and a
+  // 100ms hit-stop. Presentation only, never the hash.
+  applyFeel(world, 'heavy');
   // v11 morale events: a single heavy hit (15+ HP after armor) and
   // health crossing below 25 both cost morale (each source has its own
   // cooldown, so one bad night cannot zero it in seconds).
