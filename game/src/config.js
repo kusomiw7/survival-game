@@ -1,0 +1,73 @@
+// Every tunable number for Emberwild lives here, so balancing the game means
+// editing this one file and nothing else.
+export const VIEW_WIDTH = 1280;
+export const VIEW_HEIGHT = 720;
+export const WORLD_WIDTH = 2600;
+export const WORLD_HEIGHT = 1800;
+export const STEP = 1 / 60;
+
+export const DAY_LENGTH_SECONDS = 96;
+export const NIGHT_START = 0.58;
+export const NIGHT_END = 0.96;
+
+export const PLAYER = {
+  radius: 16,
+  speed: 205,
+  maxHealth: 100,
+  maxHunger: 100,
+  gatherRange: 78,
+  attackRange: 84,
+  attackDamage: 34,
+  attackCooldown: 0.38,
+  hungerDrainPerSecond: 0.55,
+  nightHungerDrainPerSecond: 0.85,
+  starveDamagePerSecond: 3,
+  healthRegenNearFirePerSecond: 2.5,
+  fireWarmRadius: 170,
+};
+
+export const WOLF = {
+  radius: 15,
+  speed: 132,
+  nightSpeed: 158,
+  maxHealth: 55,
+  damage: 9,
+  attackRange: 34,
+  attackCooldown: 0.9,
+  sightRange: 560,
+  howlSeconds: 3,
+};
+
+export const GATHER = {
+  treeWood: 3,
+  rockStone: 3,
+  bushBerries: 2,
+  treeHits: 3,
+  rockHits: 3,
+  bushHits: 2,
+  respawnSeconds: 45,
+};
+
+export const BUILD_COST = {
+  campfire: { wood: 5, stone: 3 },
+  wall: { wood: 4, stone: 0 },
+  workbench: { wood: 6, stone: 4 },
+  torch: { wood: 2, stone: 1 },
+};
+
+export const CRAFT = {
+  torchLightRadius: 190,
+  campfireLightRadius: 260,
+  wallHealth: 60,
+  campfireHealSeconds: 1,
+  berriesHealHunger: 34,
+  berriesHealHealth: 6,
+};
+
+export const SCORE = {
+  woodPerPoint: 1,
+  wolfPerPoints: 25,
+  daySurvivedPoints: 100,
+};
+
+export const WORLD_SEED_DEFAULT = 7;

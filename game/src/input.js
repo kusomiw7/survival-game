@@ -1,0 +1,111 @@
+// Keyboard and mouse: WASD to move, mouse to aim, E or click to gather and
+// fight, number keys to build, F to eat, R to restart, Enter to start.
+export const BUILD_KEY_CAMP = 'campfire';
+export const BUILD_KEY_WALL = 'wall';
+export const BUILD_KEY_BENCH = 'workbench';
+export const BUILD_KEY_TORCH = 'torch';
+
+export function createInput(canvas) {
+  const input = {
+    keys: new Set(),
+    mouseX: 0,
+    mouseY: 0,
+    mouseDown: false,
+    clicked: false,
+    buildRequest: null,
+    eatRequest: false,
+    restartRequest: false,
+    startRequest: false,
+    craftRequest: false,
+  };
+
+  function keyName(event) {
+    return event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  }
+
+  window.addEventListener('keydown', (event) => {
+    const key = keyName(event);
+    if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) event.preventDefault();
+    if (event.repeat) return;
+    input.keys.add(key);
+    if (key === '1') input.buildRequest = BUILD_KEY_CAMP;
+    else if (key === '2') input.buildRequest = BUILD_KEY_WALL;
+    else if (key === '3') input.buildRequest = BUILD_KEY_BENCH;
+    else if (key === '4') input.craftRequest = true;
+    else if (key === '5') input.buildRequest = BUILD_KEY_TORCH;
+    else if (key === 'f') input.eatRequest = true;
+    else if (key === 'r') input.restartRequest = true;
+    else if (key === 'Enter') input.startRequest = true;
+  });
+  window.addEventListener('keyup', (event) => {
+    input.keys.delete(keyName(event));
+  });
+  canvas.addEventListener('mousemove', (event) => {
+    const rect = canvas.getBoundingClientRect();
+    input.mouseX = (event.clientX - rect.left) * (canvas.width / rect.width);
+    input.mouseY = (event.clientY - rect.top) * (canvas.height / rect.height);
+  });
+  canvas.addEventListener('mousedown', (event) => {
+    if (event.button !== 0) return;
+    input.mouseDown = true;
+    input.clicked = true;
+    const rect = canvas.getBoundingClientRect();
+    input.mouseX = (event.clientX - rect.left) * (canvas.width / rect.width);
+    input.mouseY = (event.clientY - rect.top) * (canvas.height / rect.height);
+  });
+  window.addEventListener('mouseup', () => { input.mouseDown = false; });
+
+  return input;
+}
+
+/** Movement axes from the held keys: -1, 0 or 1 on each axis. */
+export function movementAxes(input) {
+  const keys = input.keys;
+  const mx = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+  const my = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
+  return { mx, my };
+}
+
+/** True while the player holds E (gather) or the mouse button (swing). */
+export function gatherHeld(input) {
+  return input.keys.has('e') || input.mouseDown || input.clicked;
+}
+
+/**
+ * Build this frame's world input from the raw keyboard/mouse state, and clear
+ * the one-shot requests (build, eat, craft) so each keypress acts exactly once.
+ */
+export function pollWorldInput(input, camera, world) {
+  const { mx, my } = movementAxes(input);
+  const aimX = camera.x + input.mouseX;
+  const aimY = camera.y + input.mouseY;
+  const gathered = {
+    mx, my,
+    gather: gatherHeld(input),
+    attack: input.mouseDown || input.clicked,
+    build: input.buildRequest,
+    eat: input.eatRequest,
+    craft: input.craftRequest,
+    aimX, aimY,
+  };
+  input.buildRequest = null;
+  input.eatRequest = false;
+  input.craftRequest = false;
+  input.clicked = false;
+  return gathered;
+}
+
+/** True once when the player presses Enter or clicks to start. */
+export function startPressed(input) {
+  const pressed = input.startRequest || input.clicked;
+  input.startRequest = false;
+  input.clicked = false;
+  return pressed;
+}
+
+/** True once when the player presses R to restart after dying. */
+export function restartPressed(input) {
+  const pressed = input.restartRequest;
+  input.restartRequest = false;
+  return pressed;
+}

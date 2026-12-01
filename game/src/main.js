@@ -1,0 +1,94 @@
+// Emberwild boot: screens, the fixed-step loop, and the ?shot= scenes that
+// stage a deterministic frame for screenshots.
+import { DAY_LENGTH_SECONDS, STEP, VIEW_HEIGHT, VIEW_WIDTH } from './config.js';
+import { createWorld, resetWorld, stepWorld } from './world.js';
+import { createInput, pollWorldInput, restartPressed, startPressed } from './input.js';
+import { cameraFor, drawGameOver, drawHud, drawTitle, drawWorld, SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+import { stageShot, stageTitle } from './shots.js';
+import { craftTorch } from './build.js';
+
+const canvas = document.getElementById('game');
+canvas.width = VIEW_WIDTH;
+canvas.height = VIEW_HEIGHT;
+const ctx = canvas.getContext('2d');
+const statusLine = document.getElementById('status');
+
+const params = new URLSearchParams(window.location.search);
+const shotName = params.get('shot');
+const seedParam = Number(params.get('seed'));
+const seed = Number.isFinite(seedParam) && seedParam > 0 ? Math.floor(seedParam) : 7;
+
+const world = createWorld(seed);
+const input = createInput(canvas);
+let screen = SCREEN_TITLE;
+let accumulator = 0;
+let lastTime = 0;
+
+function announce(text) {
+  if (statusLine) statusLine.textContent = text;
+}
+
+function drawFrame() {
+  const camera = cameraFor(world);
+  drawWorld(ctx, world, camera);
+  if (screen === SCREEN_TITLE) drawTitle(ctx, world);
+  else {
+    drawHud(ctx, world, screen);
+    if (screen === SCREEN_OVER) drawGameOver(ctx, world);
+  }
+}
+
+function tick(time) {
+  requestAnimationFrame(tick);
+  if (lastTime === 0) lastTime = time;
+  let dt = (time - lastTime) / 1000;
+  lastTime = time;
+  if (dt > 0.25) dt = 0.25;
+
+  if (screen === SCREEN_TITLE) {
+    if (startPressed(input)) {
+      screen = SCREEN_PLAY;
+      announce('Playing Emberwild. Gather by day, survive the night.');
+    }
+    accumulator += dt;
+    while (accumulator >= STEP) {
+      stepWorld(world, STEP, { mx: 0, my: 0, gather: false, attack: false, build: null, eat: false, aimX: world.player.x, aimY: world.player.y }, DAY_LENGTH_SECONDS);
+      accumulator -= STEP;
+    }
+  } else if (screen === SCREEN_PLAY) {
+    const frameInput = pollWorldInput(input, cameraFor(world), world);
+    if (frameInput.craft) craftTorch(world);
+    accumulator += dt;
+    let guard = 0;
+    while (accumulator >= STEP && guard < 8) {
+      stepWorld(world, STEP, frameInput, DAY_LENGTH_SECONDS);
+      accumulator -= STEP;
+      guard += 1;
+    }
+    if (world.gameOver) {
+      screen = SCREEN_OVER;
+      announce('Game over. Press R to try again.');
+    }
+  } else if (screen === SCREEN_OVER) {
+    if (restartPressed(input)) {
+      resetWorld(world);
+      screen = SCREEN_TITLE;
+      stageTitle(world);
+      announce('Emberwild. Click or press Enter to begin.');
+    }
+  }
+  drawFrame();
+}
+
+if (shotName) {
+  // Screenshot mode: stage one deterministic scene and draw it once.
+  const staged = stageShot(shotName, world);
+  screen = staged.screen;
+  drawFrame();
+  window.__emberwildReady = true;
+} else {
+  stageTitle(world);
+  screen = SCREEN_TITLE;
+  announce('Emberwild. Click or press Enter to begin.');
+  requestAnimationFrame(tick);
+}
